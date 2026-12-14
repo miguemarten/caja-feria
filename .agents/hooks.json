@@ -1,0 +1,30 @@
+{
+  "guard-main-branch": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/guard_main_branch.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "guard-project-data": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/guard_project_data.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

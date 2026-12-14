@@ -1,0 +1,53 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Datos reales (nunca al repositorio). Solo la carpeta raíz: src/lib/data/ sí se versiona
+/data/
+
+# Configuración local y personal de Google Antigravity / agentes
+GEMINI.local.md
+.agents/local/
+.agents/*.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# JavaScript / Node
+node_modules/
+dist/
+build/
+.cache/
+.svelte-kit/
+.wrangler/
+
+# Pruebas y cobertura
+coverage/
+htmlcov/
+.coverage
+test-results/
+playwright-report/
+
+# Bases de datos locales
+*.sqlite
+*.sqlite3
+*.db
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+*:Zone.Identifier
