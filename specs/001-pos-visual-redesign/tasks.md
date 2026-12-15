@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 9/11
+- Progreso: 10/11
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -102,7 +102,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs tests/pos-sheets.test.mjs`
   - Hecho cuando: `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **V3** — Escapar todas las interpolaciones provenientes de `state`/respaldos en `index.html` y proteger mapas indexados
+- [x] **V3** — Escapar todas las interpolaciones provenientes de `state`/respaldos en `index.html` y proteger mapas indexados
   - Requisitos: RF-001.21, RF-001.22
   - Dependencias: V2
   - Archivos: `index.html`, `tests/ui-integration.test.mjs`

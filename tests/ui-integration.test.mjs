@@ -91,3 +91,25 @@ test('RF-001.19, RF-001.20, RF-001.21, RF-001.22: renders last backup indicator 
     assert.ok(html.includes(symbol), `Falta integrar ${symbol}`);
   }
 });
+
+test('RF-001.21, RF-001.22: escapes state/backup interpolations in innerHTML and guards dynamic lookup maps', () => {
+  const html = readHtml();
+  const nullProtoMatches = html.match(/Object\.create\(null\)/g) || [];
+  assert.ok(nullProtoMatches.length >= 4, 'Debe usar Object.create(null) en mapas de soldUnits, cartUnits y summarize');
+  assert.match(html, /Object\.hasOwn\(METHODS,/);
+
+  // Ningún atributo dinámico de ID/stock/combo/día ni llamada dayLabel debe interpolarse sin esc().
+  assert.equal(/data-id="\$\{(?!esc\()[^}]+\}"/.test(html), false, 'Todo data-id dinámico debe usar esc()');
+  assert.equal(/data-stock="\$\{(?!esc\()[^}]+\}"/.test(html), false, 'Todo data-stock dinámico debe usar esc()');
+  assert.equal(/data-ci="\$\{(?!esc\()[^}]+\}"/.test(html), false, 'Todo data-ci dinámico debe usar esc()');
+  assert.equal(/data-k="\$\{(?!esc\()[^}]+\}"/.test(html), false, 'Todo data-k dinámico debe usar esc()');
+  const htmlLinesWithoutTextContent = html
+    .split('\n')
+    .filter(line => !line.includes('.textContent ='))
+    .join('\n');
+  assert.equal(
+    /\$\{dayLabel\(/.test(htmlLinesWithoutTextContent),
+    false,
+    'Todo dayLabel() en plantillas HTML debe ir envuelto en esc()',
+  );
+});
