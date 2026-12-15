@@ -10,6 +10,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-15
+
 ### Agregado
 - Personalización del nombre de evento desde Ajustes (por defecto `"Feria Navideña"`, recorte automático a 40 caracteres y respaldo `"Caja Feria"` si queda vacío) y 4 temas de acento (`carmín`, `esmeralda`, `azul` y `grafito`).
 - Iconografía 100 % vectorial SVG de trazo continuo en toda la interfaz, sin emojis funcionales ni peticiones externas.

@@ -26,7 +26,8 @@ PWA estática offline-first de punto de venta (POS), cola de pedidos, control op
 - Trazabilidad requisitos ↔ tests: `python3 scripts/check_traceability.py` (una spec: `python3 scripts/check_traceability.py 001`)
 
 ## Mapa del repositorio
-- `index.html` — aplicación PWA completa v1 (UI, estado, ventas, pedidos, caja, reportes y generador `.xlsx`)
+- `index.html` · `styles.css` · `src/icons.mjs` · `src/pos-domain.mjs` · `src/pos-sheets.mjs` — aplicación PWA modular v0.2 (UI, temas, lógica pura, paneles, reportes y `.xlsx`)
+- `tests/*.test.mjs` — suite automatizada `node --test` por módulos e integración UI/PWA
 - `sw.js` · `manifest.webmanifest` · `icon-180.png` · `icon-512.png` — soporte offline e instalación PWA en iPhone
 - `docs/CONSTITUCION.md` — principios no negociables (leer antes de proponer soluciones)
 - `docs/PRODUCTO.md` · `docs/ARQUITECTURA.md` · `docs/ROADMAP.md` · `docs/decisiones/` · `docs/BITACORA.md`
@@ -62,5 +63,5 @@ PWA estática offline-first de punto de venta (POS), cola de pedidos, control op
 
 ## Trampas conocidas
 - `sw.js` solo se registra en `https:` (`location.protocol === 'https:'`); al agregar archivos estáticos nuevos hay que sumarlos a `ASSETS` en `sw.js` y subir la versión de `CACHE` (`caja-feria-v1` → `v2`, etc.) para que la PWA instalada en iPhone se actualice.
-- El listener global `input` de `index.html` autoformatea con `fmt()` todo `<input inputmode="numeric">` excepto `[data-stock]`, `[data-ci]` y `#cd-counted`.
+- El listener global `input` de `index.html` autoformatea con `fmt()` todo `<input inputmode="numeric">` excepto `[data-stock]`, `[data-ci]`, `[data-raw-num]`, `#cd-counted` y `#co-received`.
 - En iOS Safari PWA (`standalone`), conservar `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` y `font-size >= 16px` en inputs para evitar zoom automático.
