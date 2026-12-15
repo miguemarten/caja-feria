@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 3/8
+- Progreso: 4/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -43,7 +43,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **T4** (P) — Implementar controlador y validadores de paneles deslizables integrados en `src/pos-sheets.mjs`
+- [x] **T4** (P) — Implementar controlador y validadores de paneles deslizables integrados en `src/pos-sheets.mjs`
   - Requisitos: RF-001.11, RF-001.16, RF-001.17, RF-001.18, RF-001.20, RF-001.25, RF-001.26, RF-001.27
   - Dependencias: T1
   - Archivos: `src/pos-sheets.mjs`, `tests/pos-sheets.test.mjs`
