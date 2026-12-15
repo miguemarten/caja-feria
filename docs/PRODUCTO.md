@@ -24,7 +24,7 @@
 | v1-caja-stock | Apertura/reapertura de día, fondo inicial, control opcional de stock, gastos y cierre con arqueo | 0 | implementada (anterior a SDD) | — |
 | v1-reportes-export | Reportes por día y feria completa, respaldo/restauración JSON y exportación offline a Excel (`.xlsx`) | 0 | implementada (anterior a SDD) | — |
 | v1-pwa | PWA instalable offline (`manifest.webmanifest` + `sw.js`) preparada para GitHub Pages e iPhone | 0 | implementada (anterior a SDD) | — |
-| 001 | Rediseño visual POS, ergonomía táctil y blindaje operativo | 1 | aprobada | [001-pos-visual-redesign](../specs/001-pos-visual-redesign/spec.md) |
+| 001 | Rediseño visual POS, ergonomía táctil y blindaje operativo | 1 | implementada | [001-pos-visual-redesign](../specs/001-pos-visual-redesign/spec.md) |
 
 ## Fuera de alcance del producto
 - Sincronización multi-dispositivo en tiempo real o cuentas de usuario en la nube.

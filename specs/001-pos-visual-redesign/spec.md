@@ -1,6 +1,6 @@
 # Spec 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
-- Estado: en implementación
+- Estado: implementada
 - Creada: 2026-12-14 · Actualizada: 2026-12-15
 - Hito: 1
 - Rama: `feat/001-pos-visual-redesign`
@@ -117,3 +117,4 @@
 | 2026-12-14 | Versión inicial (`borrador`) | Rediseño visual POS moderno, ergonomía táctil y blindaje operativo |
 | 2026-12-14 | Clarificación (`clarificada`) | Incorporados hallazgos de `revisor-sdd` y 5 resoluciones confirmadas por el usuario |
 | 2026-12-15 | Aprobación (`aprobada`) | Spec 001 aprobada por el usuario para pasar a planificación |
+| 2026-12-15 | Verificación final (`implementada`) | Suite (46/46), sintaxis PWA, trazabilidad (30/30), WebKit 390×844 y auditoría revisor-sdd (convergencia + seguridad) aprobadas tras resolver V1..V3 |

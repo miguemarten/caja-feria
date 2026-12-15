@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 10/11
+- Progreso: 11/11
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -77,7 +77,7 @@
   - Hecho cuando: `node --test tests/sw-assets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y `docs/ARQUITECTURA.md` refleja la estructura modular actualizada.
 
 ## Fase 4 — Verificación
-- [ ] **T8** — Verificar la funcionalidad completa (`/verificar 001`)
+- [x] **T8** — Verificar la funcionalidad completa (`/verificar 001`)
   - Requisitos: todos (RF-001.1..RF-001.27, RNF-001.1..RNF-001.5)
   - Dependencias: T1..T7, V1..V3
   - Archivos: ninguno (solo lectura/ejecución; hallazgos se registran abajo)
