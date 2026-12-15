@@ -3,13 +3,14 @@
 > Describe cómo está construido el sistema **hoy**; el porqué de cada elección está en [`docs/decisiones/`](decisiones/). Se actualiza al cerrar specs o cambios estructurales.
 
 ## Visión general
-`Caja Feria` es una aplicación web progresiva (PWA) estática sin dependencias externas ni backend. Todo el flujo operativo corre en el navegador del usuario sobre `index.html`, persiste en `localStorage` (`cajaFeria.v1`), se cachea offline mediante `sw.js` y genera respaldos `.json` y reportes `.xlsx` (OOXML en ZIP) íntegramente en el cliente.
+`Caja Feria` es una aplicación web progresiva (PWA) estática sin dependencias externas ni backend. La interfaz en `index.html` y `styles.css` importa módulos ES nativos (`src/icons.mjs`, `src/pos-domain.mjs`, `src/pos-sheets.mjs`), persiste los datos en `localStorage` (`cajaFeria.v1`), se cachea offline mediante `sw.js` (`caja-feria-v2`) y genera respaldos `.json` y reportes `.xlsx` (OOXML en ZIP) íntegramente en el cliente.
 
 ```mermaid
 flowchart LR
-    UI["index.html (UI, dominio y generador XLSX)"] <--> LS["localStorage (cajaFeria.v1)"]
+    UI["index.html + styles.css"] --> MOD["src/{icons,pos-domain,pos-sheets}.mjs"]
+    UI <--> LS["localStorage (cajaFeria.v1)"]
     UI --> Export["navigator.share / descarga (.json, .xlsx)"]
-    SW["sw.js (Service Worker offline)"] <--> Cache["Cache Storage (caja-feria-v1)"]
+    SW["sw.js (Service Worker offline)"] <--> Cache["Cache Storage (caja-feria-v2)"]
     Browser["Safari iOS / PWA standalone"] --> SW
     SW --> UI
 ```
@@ -17,28 +18,31 @@ flowchart LR
 ## Capas y módulos
 | Capa | Ubicación actual | Responsabilidad |
 | :-- | :-- | :-- |
-| Interfaz | `index.html` (`<style>`, vistas `view*`, `*Sheet`, eventos) | Renderizado, captura de entrada y navegación por pestañas |
-| Dominio | `index.html` (`expandUnits`, `soldUnits`, `remaining`, `canAdd`, `summarize`, `expectedCash`) | Cálculos contables CLP, stock, descuentos, cortesías y arqueos |
+| Interfaz | `index.html` (`view*`, `renderSheet`), `styles.css` (`[data-theme]`, layout móvil), `src/icons.mjs` | Renderizado táctil, 4 temas de acento, iconografía SVG continua y captura de eventos |
+| Dominio | `src/pos-domain.mjs`, `src/pos-sheets.mjs` y cálculo contable en `index.html` (`expandUnits`, `soldUnits`, `remaining`, `canAdd`, `summarize`, `expectedCash`) | Configuración de evento/tema, tarjetas con resta directa, máquina `Exacto`/denominaciones CLP, paneles integrados con pila `previousSheet`, validación/migración de respaldos y arqueos |
 | Datos e integraciones | `index.html` (`load`, `save`, `buildXlsx`, `reportSheets`, `shareOrDownload`) + `sw.js` | Persistencia en `localStorage`, exportación `.json`/`.xlsx` y caché offline |
-
-> **Estrategia de modularización gradual:** conforme entren nuevas funcionalidades bajo SDD (`specs/NNN-*/`), la lógica de dominio nueva o modificada se extraerá a módulos ES nativos (`src/*.mjs`) para poder probarla directamente con `node --test` en `tests/*.test.mjs`.
 
 ## Estructura de carpetas
 ```text
 caja-feria/
-├── index.html                   # App PWA v1 (estilos, UI, lógica y exportador .xlsx)
-├── sw.js                        # Service worker (cache-first + actualización en segundo plano)
+├── index.html                   # Shell PWA, vistas POS y exportador .xlsx
+├── styles.css                   # Sistema visual adaptable a 4 temas y ergonomía táctil
+├── sw.js                        # Service worker (caché caja-feria-v2, cache-first + actualización)
 ├── manifest.webmanifest         # Metadatos PWA para instalación en iPhone
 ├── icon-180.png / icon-512.png  # Íconos de aplicación
+├── src/                         # Módulos ES nativos (icons, pos-domain, pos-sheets)
+├── tests/                       # Suite unitaria, CSS, integración UI y SW (node --test)
 ├── docs/                        # Constitución, producto, arquitectura, roadmap, ADRs y bitácora
-├── specs/                       # Especificaciones futuras (EARS), planes y tareas
-├── scripts/                     # Verificadores sin dependencias (sintaxis PWA y trazabilidad)
+├── specs/                       # Especificaciones (EARS), planes y tareas
+├── scripts/                     # Verificadores sin dependencias (sintaxis PWA/ES y trazabilidad)
 ├── .agents/                     # Hooks de protección (main y /data/)
 └── .github/workflows/ci.yml     # CI de sintaxis, tests y trazabilidad
 ```
 
 ## Modelo de datos (`localStorage` clave `cajaFeria.v1`)
 - `version`: entero de versión del esquema (`1`).
+- `settings`: `{ eventName, theme }` (por defecto `"Feria Navideña"` y `"carmín"`).
+- `lastBackup`: marca temporal en ms del último respaldo exportado o `null`.
 - `products[]`: `{ id, name, price, active }`.
 - `combos[]`: `{ id, name, price, items: [{ productId, qty }], active }`.
 - `days{}` (indexado por `YYYY-MM-DD`): `{ date, openingCash, nextNum, stock: { [productId]: number|null }, closed, countedCash, expectedAtClose, closedAt }`.
@@ -51,10 +55,11 @@ caja-feria/
 
 ## Seguridad
 - Todo texto ingresado por el usuario se escapa con `esc()` antes de insertarse en `innerHTML` y con `xmlEsc()` al construir las hojas XML de `.xlsx`.
-- Al importar respaldos JSON se valida la estructura mínima (`products` y `sales`) y se solicita confirmación explícita antes de reemplazar el estado actual.
-- Sin credenciales ni secretos en el repositorio.
+- Al importar respaldos JSON, `validateBackupPayload()` valida tipos de listas y mapas en el borde antes de pedir confirmación en panel integrado y ejecutar `migrateState()`.
+- Cero cuadros de diálogo nativos (`prompt`/`confirm`) y cero credenciales ni secretos en el repositorio.
 
 ## Pruebas
-- Verificación estática actual: `python3 scripts/check_syntax.py` (valida JSON, `sw.js`, `ASSETS` y `<script>` de `index.html`).
-- Tests unitarios (cuando existan módulos/specs nuevos): `node --test` sobre `tests/*.test.mjs` citando `RF-NNN.x` en el nombre del test.
-- Comprobación visual y PWA: Playwright global con motor WebKit (simulando iPhone/Safari) además de Chromium.
+- Verificación estática: `python3 scripts/check_syntax.py` (valida JSON, `sw.js`, `ASSETS`, `<script type="module">` de `index.html`, `src/*.mjs` y `tests/*.test.mjs`).
+- Suite automatizada: `node --test` sobre `tests/*.test.mjs` citando `RF-NNN.x` / `RNF-NNN.x` en el nombre del test.
+- Trazabilidad: `python3 scripts/check_traceability.py`.
+- Comprobación visual y PWA: Playwright global con motor WebKit en `390 × 844 px` (emulando iPhone/Safari) además de Chromium.

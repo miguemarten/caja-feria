@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 6/8
+- Progreso: 7/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -68,7 +68,7 @@
   - Comando de comprobación: `node --test tests/ui-integration.test.mjs`
   - Hecho cuando: `node --test tests/ui-integration.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y la comprobación en Playwright WebKit (`390 × 844 px`) valida áreas táctiles `>= 44 × 44 px` (`RNF-001.3`), margen inferior dinámico (`RNF-001.5`) y cero diálogos nativos.
 
-- [ ] **T7** — Actualizar caché offline `sw.js` (`caja-feria-v2`) y documentación de arquitectura
+- [x] **T7** — Actualizar caché offline `sw.js` (`caja-feria-v2`) y documentación de arquitectura
   - Requisitos: RNF-001.4
   - Dependencias: T6
   - Archivos: `sw.js`, `tests/sw-assets.test.mjs`, `docs/ARQUITECTURA.md`
