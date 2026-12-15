@@ -1,6 +1,6 @@
 # Spec 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
-- Estado: aprobada
+- Estado: en implementación
 - Creada: 2026-12-14 · Actualizada: 2026-12-15
 - Hito: 1
 - Rama: `feat/001-pos-visual-redesign`

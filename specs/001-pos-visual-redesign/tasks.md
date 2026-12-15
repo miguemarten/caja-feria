@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 0/8
+- Progreso: 1/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -18,7 +18,7 @@
   5. surge solapamiento entre tareas `(P)` → cancelar paralelismo y serializar.
 
 ## Fase 1 — Base
-- [ ] **T1** — Extender verificador de sintaxis a módulos ES y crear catálogo de iconos vectoriales
+- [x] **T1** — Extender verificador de sintaxis a módulos ES y crear catálogo de iconos vectoriales
   - Requisitos: RF-001.7, RNF-001.4
   - Dependencias: ninguna
   - Archivos: `scripts/check_syntax.py`, `src/icons.mjs`, `tests/icons.test.mjs`

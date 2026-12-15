@@ -25,14 +25,16 @@ class ScriptExtractor(HTMLParser):
         super().__init__()
         self._in_script = False
         self._has_src = False
+        self._is_module = False
         self._buffer: list[str] = []
-        self.scripts: list[str] = []
+        self.scripts: list[tuple[str, bool]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.lower() == "script":
             attr_dict = dict(attrs)
             self._in_script = True
             self._has_src = "src" in attr_dict
+            self._is_module = (attr_dict.get("type") or "").strip().lower() == "module"
             self._buffer = []
 
     def handle_data(self, data: str) -> None:
@@ -43,9 +45,10 @@ class ScriptExtractor(HTMLParser):
         if tag.lower() == "script" and self._in_script:
             code = "".join(self._buffer)
             if code.strip():
-                self.scripts.append(code)
+                self.scripts.append((code, self._is_module))
             self._in_script = False
             self._has_src = False
+            self._is_module = False
             self._buffer = []
 
 
@@ -130,10 +133,24 @@ def check_index_html(errors: list[str]) -> None:
         return
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        for idx, script in enumerate(parser.scripts, start=1):
-            tmp_file = Path(tmpdir) / f"index_script_{idx}.js"
+        for idx, (script, is_module) in enumerate(parser.scripts, start=1):
+            ext = "mjs" if is_module else "js"
+            tmp_file = Path(tmpdir) / f"index_script_{idx}.{ext}"
             tmp_file.write_text(script, encoding="utf-8")
             run_node_check(tmp_file, f"index.html <script #{idx}>", errors)
+
+
+def check_es_modules(errors: list[str]) -> None:
+    # Valida la sintaxis de módulos ES y archivos de pruebas sin requerir bundler.
+    targets: list[Path] = []
+    src_dir = ROOT / "src"
+    tests_dir = ROOT / "tests"
+    if src_dir.is_dir():
+        targets.extend(sorted(src_dir.glob("*.mjs")))
+    if tests_dir.is_dir():
+        targets.extend(sorted(tests_dir.glob("*.test.mjs")))
+    for path in targets:
+        run_node_check(path, str(path.relative_to(ROOT)), errors)
 
 
 def main() -> int:
@@ -143,6 +160,7 @@ def main() -> int:
     check_manifest(errors)
     check_service_worker(errors)
     check_index_html(errors)
+    check_es_modules(errors)
 
     if errors:
         for err in errors:
