@@ -1,0 +1,198 @@
+// Dominio POS puro de Caja Feria: configuración de evento/tema, respaldos y pedidos.
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  eventName: 'Feria Navideña',
+  theme: 'carmín',
+});
+
+export const THEMES = Object.freeze(['carmín', 'esmeralda', 'azul', 'grafito']);
+
+const MAX_EVENT_NAME_LENGTH = 40;
+const MINUTE_MS = 60_000;
+
+const pad2 = n => String(n).padStart(2, '0');
+const isPlainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const defaultUid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/**
+ * Normaliza el nombre del evento eliminando espacios extremos y truncando a 40 caracteres.
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function normalizeEventName(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, MAX_EVENT_NAME_LENGTH);
+}
+
+/**
+ * Calcula el título visible en cabecera distinguiendo ausencia de configuración vs nombre vacío.
+ * @param {{ eventName?: unknown } | null | undefined} settings
+ * @returns {string}
+ */
+export function headerTitle(settings) {
+  if (!settings || settings.eventName === undefined) {
+    return DEFAULT_SETTINGS.eventName;
+  }
+  const clean = normalizeEventName(settings.eventName);
+  return clean || 'Caja Feria';
+}
+
+/**
+ * Garantiza que el tema pertenezca a la paleta soportada, usando carmín como respaldo seguro.
+ * @param {unknown} theme
+ * @returns {'carmín' | 'esmeralda' | 'azul' | 'grafito'}
+ */
+export function normalizeTheme(theme) {
+  if (typeof theme === 'string' && THEMES.includes(theme)) {
+    return theme;
+  }
+  return DEFAULT_SETTINGS.theme;
+}
+
+/**
+ * Formatea la fecha/hora local del último respaldo o muestra el estado sin respaldos.
+ * @param {unknown} ts
+ * @returns {string}
+ */
+export function formatLastBackup(ts) {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) {
+    return 'Sin respaldos guardados';
+  }
+  const d = new Date(ts);
+  return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Valida tipos y colecciones en el borde antes de confirmar la restauración de un respaldo.
+ * @param {unknown} raw
+ * @returns {{ ok: true, data: object, summary: { salesCount: number, daysCount: number } } | { ok: false, error: string }}
+ */
+export function validateBackupPayload(raw) {
+  let data = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: 'Archivo JSON inválido o dañado.' };
+    }
+  }
+  if (!isPlainObject(data)) {
+    return { ok: false, error: 'El respaldo debe ser un objeto JSON válido.' };
+  }
+  if (!Array.isArray(data.products) || !data.products.every(isPlainObject)) {
+    return { ok: false, error: 'El respaldo no contiene una lista válida de productos.' };
+  }
+  if (!Array.isArray(data.sales) || !data.sales.every(isPlainObject)) {
+    return { ok: false, error: 'El respaldo no contiene una lista válida de ventas.' };
+  }
+  if (data.days !== undefined && !isPlainObject(data.days)) {
+    return { ok: false, error: 'El mapa de días del respaldo tiene un formato inválido.' };
+  }
+  if (data.combos !== undefined && !Array.isArray(data.combos)) {
+    return { ok: false, error: 'La lista de combos del respaldo tiene un formato inválido.' };
+  }
+  if (data.expenses !== undefined && !Array.isArray(data.expenses)) {
+    return { ok: false, error: 'La lista de gastos del respaldo tiene un formato inválido.' };
+  }
+  return {
+    ok: true,
+    data,
+    summary: {
+      salesCount: data.sales.length,
+      daysCount: data.days ? Object.keys(data.days).length : 0,
+    },
+  };
+}
+
+/**
+ * Crea un estado limpio de Caja Feria con catálogo base y configuración inicial.
+ * @param {() => string} [uidFn]
+ * @returns {object}
+ */
+export function createInitialState(uidFn = defaultUid) {
+  const makeProduct = (name, price) => ({ id: uidFn(), name, price, active: true });
+  const sopaipillas = makeProduct('Sopaipillas', 0);
+  return {
+    version: 1,
+    products: [
+      makeProduct('Papitas Twister', 1000),
+      sopaipillas,
+      makeProduct('Empanadas de queso', 0),
+      makeProduct('Empanadas de mechada', 0),
+      makeProduct('Bebidas', 0),
+    ],
+    combos: [
+      {
+        id: uidFn(),
+        name: '3 Sopaipillas',
+        price: 1000,
+        items: [{ productId: sopaipillas.id, qty: 3 }],
+        active: true,
+      },
+    ],
+    days: {},
+    currentDay: null,
+    sales: [],
+    expenses: [],
+    lastBackup: null,
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+/**
+ * Migra respaldos previos (v1) completando claves faltantes sin perder datos existentes.
+ * @param {unknown} raw
+ * @param {() => object} [seedFactory]
+ * @returns {object}
+ */
+export function migrateState(raw, seedFactory = createInitialState) {
+  const check = validateBackupPayload(raw);
+  if (!check.ok) {
+    return seedFactory();
+  }
+  const src = check.data;
+  const rawSettings = isPlainObject(src.settings) ? src.settings : {};
+  const hasEventName = typeof rawSettings.eventName === 'string';
+  const days = isPlainObject(src.days) ? src.days : {};
+  const currentDay = typeof src.currentDay === 'string' && days[src.currentDay] ? src.currentDay : null;
+
+  return {
+    ...src,
+    version: typeof src.version === 'number' ? src.version : 1,
+    products: src.products,
+    combos: Array.isArray(src.combos) ? src.combos : [],
+    days,
+    currentDay,
+    sales: src.sales,
+    expenses: Array.isArray(src.expenses) ? src.expenses : [],
+    lastBackup: typeof src.lastBackup === 'number' && Number.isFinite(src.lastBackup) ? src.lastBackup : null,
+    settings: {
+      eventName: hasEventName ? normalizeEventName(rawSettings.eventName) : DEFAULT_SETTINGS.eventName,
+      theme: normalizeTheme(rawSettings.theme),
+    },
+  };
+}
+
+/**
+ * Filtra solo productos habilitados para la venta al mostrar el stock del día.
+ * @param {Array<{ active?: boolean }> | null | undefined} products
+ * @returns {Array}
+ */
+export function visibleStockProducts(products) {
+  if (!Array.isArray(products)) return [];
+  return products.filter(p => Boolean(p && p.active));
+}
+
+/**
+ * Formatea los minutos transcurridos desde el registro de un pedido pendiente.
+ * @param {number} createdTs
+ * @param {number} [nowTs]
+ * @returns {string}
+ */
+export function formatElapsedMinutes(createdTs, nowTs = Date.now()) {
+  const diff = nowTs - createdTs;
+  if (!Number.isFinite(diff) || diff < MINUTE_MS) {
+    return '< 1 min';
+  }
+  return `Hace ${Math.floor(diff / MINUTE_MS)} min`;
+}

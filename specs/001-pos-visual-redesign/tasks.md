@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 1/8
+- Progreso: 2/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -27,7 +27,7 @@
   - Hecho cuando: `node --test tests/icons.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` (validando también `src/*.mjs`, `tests/*.test.mjs` y `<script type="module">` como `.mjs`) pasan con salida `0`.
 
 ## Fase 2 — Dominio y paneles (núcleo puro)
-- [ ] **T2** — Implementar configuración de evento/tema, tiempo de pedidos, stock activo y respaldos seguros en `src/pos-domain.mjs`
+- [x] **T2** — Implementar configuración de evento/tema, tiempo de pedidos, stock activo y respaldos seguros en `src/pos-domain.mjs`
   - Requisitos: RF-001.1, RF-001.2, RF-001.3, RF-001.4, RF-001.5, RF-001.6, RF-001.14, RF-001.15, RF-001.18, RF-001.19, RF-001.21, RF-001.22
   - Dependencias: T1
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`
