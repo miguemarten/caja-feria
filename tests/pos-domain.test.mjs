@@ -126,6 +126,21 @@ test('RF-001.21: migrates incomplete v1 backup preserving existing products, sal
   assert.equal(migrated.currentDay, null);
   assert.equal(migrated.lastBackup, null);
   assert.deepEqual(migrated.settings, { eventName: 'Feria Navideña', theme: 'carmín' });
+
+  const noisy = migrateState(
+    JSON.stringify({
+      products: [{ id: 'p1', name: 'A', price: 1000, active: true }],
+      sales: [{ id: 's1', day: '2026-12-14', total: 1000 }],
+      combos: [{ id: 'c1', name: 'Combo', price: 1000, active: true }],
+      days: { '2026-12-14': { date: '2026-12-14', openingCash: 5000 } },
+      unexpectedKey: 'evil',
+      __proto__: { polluted: true },
+    }),
+  );
+  assert.equal(Object.hasOwn(noisy, 'unexpectedKey'), false);
+  assert.equal(Object.hasOwn(noisy, '__proto__'), false);
+  assert.deepEqual(noisy.sales[0].lines, []);
+  assert.deepEqual(noisy.combos[0].items, []);
 });
 
 test('RF-001.22: rejects malformed or type-invalid backup payloads without mutating state', () => {
@@ -136,6 +151,9 @@ test('RF-001.22: rejects malformed or type-invalid backup payloads without mutat
   assert.equal(validateBackupPayload({ products: [], sales: 'no' }).ok, false);
   assert.equal(validateBackupPayload({ products: [], sales: [], days: [] }).ok, false);
   assert.equal(validateBackupPayload({ products: [], sales: [], combos: {} }).ok, false);
+  assert.equal(validateBackupPayload({ products: [], sales: [], combos: [null] }).ok, false);
+  assert.equal(validateBackupPayload({ products: [], sales: [], expenses: ['bad'] }).ok, false);
+  assert.equal(validateBackupPayload({ products: [], sales: [], days: { '2026-12-14': null } }).ok, false);
 
   const valid = validateBackupPayload(
     JSON.stringify({

@@ -104,7 +104,11 @@ test('RF-001.26: stock-add sheet rejects empty or zero and accepts positive inte
   assert.equal(parseAddStockInput('').ok, false);
   assert.equal(parseAddStockInput('0').ok, false);
   assert.equal(parseAddStockInput('$0').ok, false);
+  assert.equal(parseAddStockInput('-5').ok, false);
+  assert.equal(parseAddStockInput('9'.repeat(30)).ok, false);
   assert.deepEqual(parseAddStockInput('12'), { ok: true, value: 12 });
+  assert.equal(parseOpeningCashInput('-500').value, 0);
+  assert.equal(Number.isSafeInteger(parseInitialStockInput('9'.repeat(30)).value), true);
 });
 
 test('RF-001.27: returns to previous edited sheet when cancelling a nested confirmation', () => {

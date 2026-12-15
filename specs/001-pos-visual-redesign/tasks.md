@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 8/11
+- Progreso: 9/11
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -94,7 +94,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test`, `python3 scripts/check_syntax.py` y la comprobación en WebKit de `cash -> transfer -> cash` pasan en `0`.
 
-- [ ] **V2** — Blindar validación interna en `validateBackupPayload`, sanitización en `migrateState` y límites numéricos seguros
+- [x] **V2** — Blindar validación interna en `validateBackupPayload`, sanitización en `migrateState` y límites numéricos seguros
   - Requisitos: RF-001.21, RF-001.22, RF-001.26
   - Dependencias: V1
   - Archivos: `src/pos-domain.mjs`, `src/pos-sheets.mjs`, `tests/pos-domain.test.mjs`, `tests/pos-sheets.test.mjs`

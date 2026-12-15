@@ -85,13 +85,13 @@ export function validateBackupPayload(raw) {
   if (!Array.isArray(data.sales) || !data.sales.every(isPlainObject)) {
     return { ok: false, error: 'El respaldo no contiene una lista válida de ventas.' };
   }
-  if (data.days !== undefined && !isPlainObject(data.days)) {
+  if (data.days !== undefined && (!isPlainObject(data.days) || !Object.values(data.days).every(isPlainObject))) {
     return { ok: false, error: 'El mapa de días del respaldo tiene un formato inválido.' };
   }
-  if (data.combos !== undefined && !Array.isArray(data.combos)) {
+  if (data.combos !== undefined && (!Array.isArray(data.combos) || !data.combos.every(isPlainObject))) {
     return { ok: false, error: 'La lista de combos del respaldo tiene un formato inválido.' };
   }
-  if (data.expenses !== undefined && !Array.isArray(data.expenses)) {
+  if (data.expenses !== undefined && (!Array.isArray(data.expenses) || !data.expenses.every(isPlainObject))) {
     return { ok: false, error: 'La lista de gastos del respaldo tiene un formato inválido.' };
   }
   return {
@@ -139,6 +139,16 @@ export function createInitialState(uidFn = defaultUid) {
   };
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeRecord(obj) {
+  const clean = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!UNSAFE_KEYS.has(k)) clean[k] = v;
+  }
+  return clean;
+}
+
 /**
  * Migra respaldos previos (v1) completando claves faltantes sin perder datos existentes.
  * @param {unknown} raw
@@ -153,18 +163,37 @@ export function migrateState(raw, seedFactory = createInitialState) {
   const src = check.data;
   const rawSettings = isPlainObject(src.settings) ? src.settings : {};
   const hasEventName = typeof rawSettings.eventName === 'string';
-  const days = isPlainObject(src.days) ? src.days : {};
-  const currentDay = typeof src.currentDay === 'string' && days[src.currentDay] ? src.currentDay : null;
+
+  const days = {};
+  if (isPlainObject(src.days)) {
+    for (const [key, day] of Object.entries(src.days)) {
+      if (UNSAFE_KEYS.has(key) || !isPlainObject(day)) continue;
+      const cleanDay = sanitizeRecord(day);
+      if (isPlainObject(cleanDay.stock)) {
+        cleanDay.stock = sanitizeRecord(cleanDay.stock);
+      }
+      days[key] = cleanDay;
+    }
+  }
+  const currentDay = typeof src.currentDay === 'string' && Object.hasOwn(days, src.currentDay) ? src.currentDay : null;
+
+  const combos = Array.isArray(src.combos)
+    ? src.combos.map(c => ({ ...sanitizeRecord(c), items: Array.isArray(c.items) ? c.items.filter(isPlainObject) : [] }))
+    : [];
+  const sales = src.sales.map(s => ({
+    ...sanitizeRecord(s),
+    lines: Array.isArray(s.lines) ? s.lines.filter(isPlainObject) : [],
+  }));
+  const expenses = Array.isArray(src.expenses) ? src.expenses.map(sanitizeRecord) : [];
 
   return {
-    ...src,
-    version: typeof src.version === 'number' ? src.version : 1,
-    products: src.products,
-    combos: Array.isArray(src.combos) ? src.combos : [],
+    version: typeof src.version === 'number' && Number.isFinite(src.version) ? src.version : 1,
+    products: src.products.map(sanitizeRecord),
+    combos,
     days,
     currentDay,
-    sales: src.sales,
-    expenses: Array.isArray(src.expenses) ? src.expenses : [],
+    sales,
+    expenses,
     lastBackup: typeof src.lastBackup === 'number' && Number.isFinite(src.lastBackup) ? src.lastBackup : null,
     settings: {
       eventName: hasEventName ? normalizeEventName(rawSettings.eventName) : DEFAULT_SETTINGS.eventName,

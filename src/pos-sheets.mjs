@@ -1,8 +1,14 @@
 // Controlador y validadores puros de paneles deslizables integrados para Caja Feria.
 
+const MAX_SAFE_DIGITS = 15;
+
 const parseDigits = raw => {
-  const digits = String(raw ?? '').replace(/\D/g, '');
-  return digits ? parseInt(digits, 10) : 0;
+  const str = String(raw ?? '');
+  if (str.includes('-')) return 0;
+  const digits = str.replace(/\D/g, '');
+  if (!digits) return 0;
+  const num = Number(digits.slice(0, MAX_SAFE_DIGITS));
+  return Number.isSafeInteger(num) ? num : Number.MAX_SAFE_INTEGER;
 };
 
 /**
@@ -28,13 +34,21 @@ export function parseInitialStockInput(raw) {
 }
 
 /**
- * Valida la adición de unidades al stock exigiendo un entero >= 1.
+ * Valida la adición de unidades al stock exigiendo un entero seguro >= 1 sin signos negativos.
  * @param {string} raw
  * @returns {{ ok: true, value: number } | { ok: false, error: string }}
  */
 export function parseAddStockInput(raw) {
-  const value = parseDigits(raw);
-  if (value < 1) {
+  const str = String(raw ?? '');
+  if (str.includes('-')) {
+    return { ok: false, error: 'Ingresa una cantidad mayor o igual a 1.' };
+  }
+  const digits = str.replace(/\D/g, '');
+  if (!digits || digits.length > MAX_SAFE_DIGITS) {
+    return { ok: false, error: 'Ingresa una cantidad válida mayor o igual a 1.' };
+  }
+  const value = Number(digits);
+  if (!Number.isSafeInteger(value) || value < 1) {
     return { ok: false, error: 'Ingresa una cantidad mayor o igual a 1.' };
   }
   return { ok: true, value };
