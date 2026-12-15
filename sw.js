@@ -1,5 +1,5 @@
 // Service worker: guarda la app en caché para que funcione sin internet
-const CACHE = 'caja-feria-v2';
+const CACHE = 'caja-feria-v3';
 const ASSETS = [
   './',
   './index.html',
