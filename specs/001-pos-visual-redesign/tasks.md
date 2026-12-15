@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 5/8
+- Progreso: 6/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -60,7 +60,7 @@
   - Comando de comprobación: `node --test tests/styles.test.mjs`
   - Hecho cuando: `node --test tests/styles.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **T6** — Integrar rediseño visual, iconos vectoriales, tarjetas con `−` y paneles integrados en `index.html`
+- [x] **T6** — Integrar rediseño visual, iconos vectoriales, tarjetas con `−` y paneles integrados en `index.html`
   - Requisitos: RF-001.1, RF-001.3, RF-001.4, RF-001.5, RF-001.6, RF-001.7, RF-001.8, RF-001.9, RF-001.10, RF-001.11, RF-001.12, RF-001.13, RF-001.14, RF-001.15, RF-001.16, RF-001.17, RF-001.18, RF-001.19, RF-001.20, RF-001.21, RF-001.22, RF-001.23, RF-001.24, RF-001.25, RF-001.26, RF-001.27, RNF-001.3, RNF-001.5
   - Dependencias: T3, T4, T5
   - Archivos: `index.html`, `tests/ui-integration.test.mjs`

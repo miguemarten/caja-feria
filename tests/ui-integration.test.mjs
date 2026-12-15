@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readHtml = () => fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+test('RF-001.1, RF-001.3, RF-001.4, RF-001.5, RF-001.6: links styles.css, loads ES modules and wires event/theme customization', () => {
+  const html = readHtml();
+  assert.match(html, /<link\s+rel="stylesheet"\s+href="styles\.css">/);
+  assert.match(html, /<script\s+type="module">/);
+  assert.match(html, /id="event-title"/);
+  assert.match(html, /from '\.\/src\/pos-domain\.mjs'/);
+  for (const symbol of ['headerTitle', 'normalizeEventName', 'normalizeTheme', 'THEMES']) {
+    assert.ok(html.includes(symbol), `Falta importar/usar ${symbol}`);
+  }
+  assert.match(html, /data-a="save-event-name"/);
+  assert.match(html, /data-a="set-theme"/);
+});
+
+test('RF-001.7: imports vector icon helper and contains zero emojis in index.html', () => {
+  const html = readHtml();
+  assert.match(html, /from '\.\/src\/icons\.mjs'/);
+  assert.ok(html.includes('icon('), 'Debe renderizar iconos vectoriales con icon()');
+  assert.equal(/\p{Extended_Pictographic}/u.test(html), false, 'index.html no debe contener emojis');
+});
+
+test('RF-001.8, RF-001.9, RF-001.10, RF-001.24: renders sibling tile-main and tile-minus actions without nested buttons', () => {
+  const html = readHtml();
+  assert.ok(html.includes('getTileState('));
+  assert.ok(html.includes('decrementCartItem('));
+  assert.match(html, /class="tile-main"/);
+  assert.match(html, /class="tile-minus"[^>]*data-a="tile-dec"/);
+  assert.equal(/<button[^>]*data-a="add"[^>]*>(?:(?!<\/button>)[\s\S])*?<button[^>]*data-a="tile-dec"/.test(html), false);
+});
+
+test('RF-001.11, RF-001.12, RF-001.13, RF-001.23, RF-001.25, RNF-001.5: wires unified checkout sheet, Exacto recalculation and dynamic cartbar margin', () => {
+  const html = readHtml();
+  for (const symbol of [
+    'createUnifiedOrderCheckoutView',
+    'applyUnifiedCartAction',
+    'suggestCashAmounts',
+    'createCheckoutState',
+    'recalculateCheckout',
+    'selectQuickCash',
+    'inputManualCash',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta usar ${symbol}`);
+  }
+  assert.match(html, /classList\.toggle\(['"]has-cartbar['"]/);
+});
+
+test('RF-001.14, RF-001.15: shows elapsed time chip on pending orders and visible-only stock products', () => {
+  const html = readHtml();
+  assert.ok(html.includes('formatElapsedMinutes('));
+  assert.match(html, /class="order-elapsed"/);
+  assert.ok(html.includes('visibleStockProducts('));
+});
+
+test('RF-001.16, RF-001.17, RF-001.18, RF-001.26, RF-001.27: eliminates all native prompt/confirm dialogs and uses integrated sheets', () => {
+  const html = readHtml();
+  assert.equal(/\b(?:window\.)?(?:prompt|confirm)\s*\(/.test(html), false, 'No debe usar prompt() ni confirm() nativos');
+  assert.match(html, /from '\.\/src\/pos-sheets\.mjs'/);
+  for (const symbol of [
+    'createNumericSheet',
+    'parseOpeningCashInput',
+    'parseInitialStockInput',
+    'parseAddStockInput',
+    'createConfirmSheet',
+    'normalizeVoidReason',
+    'createResetConfirmSheet',
+    'canConfirmFactoryReset',
+    'openNestedConfirm',
+    'cancelSheet',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol}`);
+  }
+});
+
+test('RF-001.19, RF-001.20, RF-001.21, RF-001.22: renders last backup indicator and validates/migrates backups safely', () => {
+  const html = readHtml();
+  for (const symbol of [
+    'formatLastBackup',
+    'validateBackupPayload',
+    'createRestoreConfirmSheet',
+    'migrateState',
+    'createInitialState',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol}`);
+  }
+});
