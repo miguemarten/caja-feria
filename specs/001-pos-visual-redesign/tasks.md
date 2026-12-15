@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 2/8
+- Progreso: 3/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -35,7 +35,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **T3** — Implementar estado de tarjetas con resta directa (`−`), denominaciones CLP y recálculo `Exacto` en `src/pos-domain.mjs`
+- [x] **T3** — Implementar estado de tarjetas con resta directa (`−`), denominaciones CLP y recálculo `Exacto` en `src/pos-domain.mjs`
   - Requisitos: RF-001.8, RF-001.9, RF-001.10, RF-001.12, RF-001.13, RF-001.23, RF-001.24
   - Dependencias: T2
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`

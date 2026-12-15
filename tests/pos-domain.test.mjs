@@ -12,6 +12,14 @@ import {
   createInitialState,
   visibleStockProducts,
   formatElapsedMinutes,
+  CLP_DENOMINATIONS,
+  decrementCartItem,
+  getTileState,
+  suggestCashAmounts,
+  createCheckoutState,
+  recalculateCheckout,
+  selectQuickCash,
+  inputManualCash,
 } from '../src/pos-domain.mjs';
 
 test('RF-001.1: shows Feria Navideña when no previous event setting exists', () => {
@@ -134,4 +142,132 @@ test('RF-001.22: rejects malformed or type-invalid backup payloads without mutat
   );
   assert.equal(valid.ok, true);
   assert.deepEqual(valid.summary, { salesCount: 2, daysCount: 1 });
+});
+
+test('RF-001.8: marks active card in Vender with current qty and decrement button enabled', () => {
+  const tile = getTileState({
+    type: 'product',
+    item: { id: 'p1', price: 1000 },
+    cartQty: 2,
+    remainingStock: 10,
+    canAddMore: true,
+  });
+  assert.deepEqual(tile, {
+    active: true,
+    qty: 2,
+    outOfStock: false,
+    canDecrement: true,
+    canIncrement: true,
+  });
+});
+
+test('RF-001.9: decrements item quantity by 1 in cart without mutating original array', () => {
+  const original = [
+    { type: 'product', refId: 'p1', qty: 3 },
+    { type: 'combo', refId: 'c1', qty: 1 },
+  ];
+  const next = decrementCartItem(original, 'product', 'p1');
+  assert.deepEqual(next, [
+    { type: 'product', refId: 'p1', qty: 2 },
+    { type: 'combo', refId: 'c1', qty: 1 },
+  ]);
+  assert.equal(original[0].qty, 3);
+});
+
+test('RF-001.10: removes item from cart and clears active state when quantity reaches 0', () => {
+  const next = decrementCartItem([{ type: 'product', refId: 'p1', qty: 1 }], 'product', 'p1');
+  assert.deepEqual(next, []);
+  const tile = getTileState({
+    type: 'product',
+    item: { id: 'p1', price: 1000 },
+    cartQty: 0,
+    remainingStock: 5,
+    canAddMore: true,
+  });
+  assert.equal(tile.active, false);
+  assert.equal(tile.qty, 0);
+  assert.equal(tile.canDecrement, false);
+});
+
+test('RF-001.12: suggests Exacto plus CLP denominations greater than or equal to total', () => {
+  assert.deepEqual([...CLP_DENOMINATIONS], [1000, 2000, 5000, 10000, 20000]);
+  assert.deepEqual(
+    suggestCashAmounts(3500).map(x => [x.kind, x.value, x.label]),
+    [
+      ['exact', 3500, 'Exacto'],
+      ['amount', 5000, '$5.000'],
+      ['amount', 10000, '$10.000'],
+      ['amount', 20000, '$20.000'],
+    ],
+  );
+  assert.deepEqual(
+    suggestCashAmounts(25000).map(x => [x.kind, x.value]),
+    [['exact', 25000]],
+  );
+  assert.deepEqual(
+    suggestCashAmounts(0).map(x => [x.kind, x.value]),
+    [['exact', 0]],
+  );
+});
+
+test('RF-001.13: recalculates received amount to new total with zero change while Exacto is active', () => {
+  const initial = createCheckoutState(5000);
+  const withDiscount = recalculateCheckout({ ...initial, discount: 1500 }, 5000);
+  assert.equal(withDiscount.total, 3500);
+  assert.equal(withDiscount.received, 3500);
+  assert.equal(withDiscount.change, 0);
+
+  const afterCartEdit = recalculateCheckout(withDiscount, 7000);
+  assert.equal(afterCartEdit.total, 5500);
+  assert.equal(afterCartEdit.received, 5500);
+  assert.equal(afterCartEdit.change, 0);
+
+  const fullDiscount = recalculateCheckout({ ...initial, discount: 9000 }, 5000);
+  assert.equal(fullDiscount.total, 0);
+  assert.equal(fullDiscount.received, 0);
+  assert.equal(fullDiscount.change, 0);
+});
+
+test('RF-001.23: activates Exacto by default or when clearing field, and deactivates on manual/fixed cash', () => {
+  const co0 = createCheckoutState(4000);
+  assert.equal(co0.method, 'cash');
+  assert.equal(co0.exactMode, true);
+  assert.equal(co0.received, 4000);
+
+  const quick = selectQuickCash(co0, 4000, 'amount', 5000);
+  assert.equal(quick.exactMode, false);
+  assert.equal(quick.received, 5000);
+  assert.equal(quick.change, 1000);
+
+  const manual = inputManualCash(quick, 4000, '$10.000');
+  assert.equal(manual.exactMode, false);
+  assert.equal(manual.received, 10000);
+  assert.equal(manual.change, 6000);
+
+  const cleared = inputManualCash(manual, 4000, '');
+  assert.equal(cleared.exactMode, true);
+  assert.equal(cleared.received, 4000);
+  assert.equal(cleared.change, 0);
+
+  const reExact = selectQuickCash(manual, 4000, 'exact');
+  assert.equal(reExact.exactMode, true);
+  assert.equal(reExact.received, 4000);
+  assert.equal(reExact.change, 0);
+});
+
+test('RF-001.24: keeps decrement button enabled on card when remaining stock hits 0 from cart units', () => {
+  const tile = getTileState({
+    type: 'product',
+    item: { id: 'p1', price: 1000 },
+    cartQty: 3,
+    remainingStock: 3,
+    canAddMore: false,
+  });
+  assert.deepEqual(tile, {
+    active: true,
+    qty: 3,
+    outOfStock: true,
+    canDecrement: true,
+    canIncrement: false,
+  });
 });

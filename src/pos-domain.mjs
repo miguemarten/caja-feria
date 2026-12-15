@@ -196,3 +196,142 @@ export function formatElapsedMinutes(createdTs, nowTs = Date.now()) {
   }
   return `Hace ${Math.floor(diff / MINUTE_MS)} min`;
 }
+
+export const CLP_DENOMINATIONS = Object.freeze([1000, 2000, 5000, 10000, 20000]);
+
+const roundClp = n => Math.max(0, Math.round(Number(n) || 0));
+const formatClp = n => '$' + roundClp(n).toLocaleString('es-CL');
+
+/**
+ * Resta una unidad de un ítem en el carrito sin mutar el arreglo actual, eliminándolo al llegar a 0.
+ * @param {Array<{ type: string, refId: string, qty: number }>} cart
+ * @param {string} type
+ * @param {string} refId
+ * @returns {Array<{ type: string, refId: string, qty: number }>}
+ */
+export function decrementCartItem(cart, type, refId) {
+  if (!Array.isArray(cart)) return [];
+  const next = [];
+  for (const line of cart) {
+    if (line.type === type && line.refId === refId) {
+      if (line.qty > 1) next.push({ ...line, qty: line.qty - 1 });
+      continue;
+    }
+    next.push({ ...line });
+  }
+  return next;
+}
+
+/**
+ * Calcula el estado táctil de una tarjeta en Vender; mantiene habilitado restar aun sin stock para sumar.
+ * @param {{ type?: string, item?: { price?: number }, cartQty?: number, remainingStock?: number | null, canAddMore?: boolean }} params
+ */
+export function getTileState({ cartQty = 0, remainingStock = null, canAddMore = true } = {}) {
+  const qty = roundClp(cartQty);
+  const active = qty > 0;
+  const stockDepleted = remainingStock !== null && remainingStock !== undefined && remainingStock - qty <= 0;
+  const outOfStock = canAddMore === false || stockDepleted;
+  return {
+    active,
+    qty,
+    outOfStock,
+    canDecrement: active,
+    canIncrement: !outOfStock,
+  };
+}
+
+/**
+ * Genera botones sugeridos en efectivo CLP: Exacto seguido de denominaciones >= total.
+ * @param {number} total
+ * @returns {Array<{ kind: 'exact' | 'amount', value: number, label: string }>}
+ */
+export function suggestCashAmounts(total) {
+  const cleanTotal = roundClp(total);
+  const items = [{ kind: 'exact', value: cleanTotal, label: 'Exacto' }];
+  if (cleanTotal === 0) return items;
+  for (const denom of CLP_DENOMINATIONS) {
+    if (denom >= cleanTotal) {
+      items.push({ kind: 'amount', value: denom, label: formatClp(denom) });
+    }
+  }
+  return items;
+}
+
+/**
+ * Inicia el estado de cobro con Efectivo y modo Exacto activo por defecto.
+ * @param {number} subtotal
+ */
+export function createCheckoutState(subtotal) {
+  const cleanSub = roundClp(subtotal);
+  return {
+    method: 'cash',
+    discount: 0,
+    subtotal: cleanSub,
+    total: cleanSub,
+    exactMode: true,
+    received: cleanSub,
+    change: 0,
+    note: '',
+  };
+}
+
+/**
+ * Recalcula totales, vuelto y sincroniza el monto recibido cuando Exacto está activo.
+ * @param {object} co
+ * @param {number} subtotal
+ */
+export function recalculateCheckout(co, subtotal) {
+  const base = co || createCheckoutState(subtotal);
+  const cleanSub = roundClp(subtotal);
+  const courtesy = base.method === 'courtesy';
+  const discount = courtesy ? 0 : Math.min(cleanSub, roundClp(base.discount));
+  const total = courtesy ? 0 : Math.max(0, cleanSub - discount);
+  const isCash = base.method === 'cash';
+  const exactMode = isCash ? Boolean(base.exactMode) : false;
+  const received = isCash ? (exactMode ? total : roundClp(base.received)) : null;
+  const change = isCash ? received - total : null;
+
+  return {
+    ...base,
+    subtotal: cleanSub,
+    discount,
+    total,
+    exactMode,
+    received,
+    change,
+  };
+}
+
+/**
+ * Aplica un botón rápido de efectivo (Exacto o denominación fija CLP).
+ * @param {object} co
+ * @param {number} subtotal
+ * @param {'exact' | 'amount'} kind
+ * @param {number} [value]
+ */
+export function selectQuickCash(co, subtotal, kind, value = 0) {
+  if (kind === 'exact') {
+    return recalculateCheckout({ ...co, method: 'cash', exactMode: true }, subtotal);
+  }
+  return recalculateCheckout(
+    { ...co, method: 'cash', exactMode: false, received: roundClp(value) },
+    subtotal,
+  );
+}
+
+/**
+ * Procesa la edición manual del monto recibido; vaciar el campo reactiva Exacto automáticamente.
+ * @param {object} co
+ * @param {number} subtotal
+ * @param {string} rawInput
+ */
+export function inputManualCash(co, subtotal, rawInput) {
+  const digits = String(rawInput ?? '').replace(/\D/g, '');
+  if (!digits) {
+    return recalculateCheckout({ ...co, method: 'cash', exactMode: true }, subtotal);
+  }
+  return recalculateCheckout(
+    { ...co, method: 'cash', exactMode: false, received: parseInt(digits, 10) || 0 },
+    subtotal,
+  );
+}
