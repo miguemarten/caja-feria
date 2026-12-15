@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 7/8
+- Progreso: 8/11
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -79,10 +79,33 @@
 ## Fase 4 — Verificación
 - [ ] **T8** — Verificar la funcionalidad completa (`/verificar 001`)
   - Requisitos: todos (RF-001.1..RF-001.27, RNF-001.1..RNF-001.5)
-  - Dependencias: T1..T7
+  - Dependencias: T1..T7, V1..V3
   - Archivos: ninguno (solo lectura/ejecución; hallazgos se registran abajo)
   - Comando de comprobación: `python3 scripts/check_traceability.py 001`
   - Hecho cuando: `node --test`, `python3 scripts/check_syntax.py` y `python3 scripts/check_traceability.py 001` terminan en `0`, los requisitos `[manual]` (`RNF-001.3`, `RNF-001.5`) quedan comprobados en WebKit y `revisor-sdd` devuelve `APROBADO`.
 
 ## Hallazgos de verificación
 <!-- Solo se agregan entradas (nunca se borran): las anota /verificar como tareas V1, V2… -->
+- [x] **V1** — Activar `Exacto` al regresar a `Efectivo` desde otro medio de pago y ampliar persistencia de evento vacío
+  - Requisitos: RF-001.23, RF-001.4
+  - Dependencias: T7
+  - Archivos: `src/pos-domain.mjs`, `index.html`, `tests/pos-domain.test.mjs`
+  - Test primero: `tests/pos-domain.test.mjs` falla en rojo al probar la transición `cash -> transfer -> cash` (al volver a `cash` desde otro medio o con `received === null` debe activar `exactMode: true`, `received: total`, `change: 0`) y `headerTitle(migrateState({ products: [], sales: [], settings: { eventName: '' } }).settings) === 'Caja Feria'`.
+  - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
+  - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test`, `python3 scripts/check_syntax.py` y la comprobación en WebKit de `cash -> transfer -> cash` pasan en `0`.
+
+- [ ] **V2** — Blindar validación interna en `validateBackupPayload`, sanitización en `migrateState` y límites numéricos seguros
+  - Requisitos: RF-001.21, RF-001.22, RF-001.26
+  - Dependencias: V1
+  - Archivos: `src/pos-domain.mjs`, `src/pos-sheets.mjs`, `tests/pos-domain.test.mjs`, `tests/pos-sheets.test.mjs`
+  - Test primero: `tests/pos-domain.test.mjs` falla en rojo con respaldos que contengan `combos: [null]`, `expenses: [null]`, `days: { '2026-12-14': null }` y claves desconocidas/prototipo filtradas por `migrateState` (normalizando `lines`/`items` como arreglos); `tests/pos-sheets.test.mjs` falla en rojo rechazando signos negativos (`"-5"`) y valores sobre `Number.isSafeInteger` en `parseAddStockInput` y parsers numéricos.
+  - Comando de comprobación: `node --test tests/pos-domain.test.mjs tests/pos-sheets.test.mjs`
+  - Hecho cuando: `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
+
+- [ ] **V3** — Escapar todas las interpolaciones provenientes de `state`/respaldos en `index.html` y proteger mapas indexados
+  - Requisitos: RF-001.21, RF-001.22
+  - Dependencias: V2
+  - Archivos: `index.html`, `tests/ui-integration.test.mjs`
+  - Test primero: `tests/ui-integration.test.mjs` falla en rojo verificando uso de `Object.create(null)` en acumuladores indexados por ID/nombre (`soldUnits`, `cartUnits`, `summarize`), validación `Object.hasOwn(METHODS, ...)` y escape con `esc()` sobre IDs, claves de día (`dayLabel`), `s.num` y cantidades renderizadas en `innerHTML`.
+  - Comando de comprobación: `node --test tests/ui-integration.test.mjs`
+  - Hecho cuando: `node --test`, `python3 scripts/check_syntax.py` y `python3 scripts/check_traceability.py 001` pasan en `0`.

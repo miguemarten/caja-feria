@@ -994,7 +994,13 @@ const actions = {
     if (res.shouldCloseSheet) { closeSheet(); render(); }
   },
   'co-method': el => {
-    ui.co = recalculateCheckout({ ...(ui.co || createCheckoutState(cartTotal())), method: el.dataset.k }, cartTotal());
+    const prev = ui.co || createCheckoutState(cartTotal());
+    const nextMethod = el.dataset.k;
+    const resetToExact = nextMethod === 'cash' && prev.method !== 'cash';
+    ui.co = recalculateCheckout(
+      { ...prev, method: nextMethod, ...(resetToExact ? { exactMode: true, received: null } : {}) },
+      cartTotal(),
+    );
     renderSheet();
   },
   'co-quick': el => {

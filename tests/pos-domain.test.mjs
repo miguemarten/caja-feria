@@ -43,6 +43,10 @@ test('RF-001.3: preserves trimmed event names between 1 and 40 characters', () =
 test('RF-001.4: falls back to Caja Feria when event name is empty or whitespace only', () => {
   assert.equal(headerTitle({ eventName: '' }), 'Caja Feria');
   assert.equal(headerTitle({ eventName: '    ' }), 'Caja Feria');
+  assert.equal(
+    headerTitle(migrateState({ products: [], sales: [], settings: { eventName: '' } }).settings),
+    'Caja Feria',
+  );
 });
 
 test('RF-001.5: trims outer spaces before truncating event name to 40 characters', () => {
@@ -253,6 +257,18 @@ test('RF-001.23: activates Exacto by default or when clearing field, and deactiv
   assert.equal(reExact.exactMode, true);
   assert.equal(reExact.received, 4000);
   assert.equal(reExact.change, 0);
+});
+
+test('RF-001.23: reactivates Exacto when returning to cash from another payment method', () => {
+  const co0 = createCheckoutState(4000);
+  const asTransfer = recalculateCheckout({ ...co0, method: 'transfer' }, 4000);
+  assert.equal(asTransfer.exactMode, false);
+  assert.equal(asTransfer.received, null);
+
+  const backToCash = recalculateCheckout({ ...asTransfer, method: 'cash' }, 4000);
+  assert.equal(backToCash.exactMode, true);
+  assert.equal(backToCash.received, 4000);
+  assert.equal(backToCash.change, 0);
 });
 
 test('RF-001.24: keeps decrement button enabled on card when remaining stock hits 0 from cart units', () => {

@@ -287,7 +287,10 @@ export function recalculateCheckout(co, subtotal) {
   const discount = courtesy ? 0 : Math.min(cleanSub, roundClp(base.discount));
   const total = courtesy ? 0 : Math.max(0, cleanSub - discount);
   const isCash = base.method === 'cash';
-  const exactMode = isCash ? Boolean(base.exactMode) : false;
+  // Al volver a Efectivo desde otro medio (received === null), se reactiva Exacto por defecto.
+  const exactMode = isCash
+    ? (base.received === null || base.received === undefined ? true : Boolean(base.exactMode))
+    : false;
   const received = isCash ? (exactMode ? total : roundClp(base.received)) : null;
   const change = isCash ? received - total : null;
 
