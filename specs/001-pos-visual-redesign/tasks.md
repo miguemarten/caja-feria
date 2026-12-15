@@ -1,7 +1,7 @@
 # Tareas 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 4/8
+- Progreso: 5/8
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -52,7 +52,7 @@
   - Hecho cuando: `node --test tests/pos-sheets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
 ## Fase 3 — Sistema visual e interfaz
-- [ ] **T5** (P) — Crear hoja de estilos POS moderna adaptable por tema y ergonomía táctil (`styles.css`)
+- [x] **T5** (P) — Crear hoja de estilos POS moderna adaptable por tema y ergonomía táctil (`styles.css`)
   - Requisitos: RF-001.2, RF-001.6, RF-001.24, RNF-001.1, RNF-001.2, RNF-001.3, RNF-001.4, RNF-001.5
   - Dependencias: T1
   - Archivos: `styles.css`, `tests/styles.test.mjs`
