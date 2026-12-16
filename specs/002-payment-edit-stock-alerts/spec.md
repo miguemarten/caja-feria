@@ -1,6 +1,6 @@
 # Spec 002 — Cambio de medio de pago y alertas visuales de stock
 
-- Estado: aprobada
+- Estado: en implementación
 - Creada: 2026-12-16 · Actualizada: 2026-12-16
 - Hito: 1
 - Rama: `feat/002-payment-edit-stock-alerts`

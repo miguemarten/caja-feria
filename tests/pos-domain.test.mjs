@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS,
   THEMES,
+  PAYMENT_METHODS,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  MAX_LOW_STOCK_THRESHOLD,
   normalizeEventName,
   headerTitle,
   normalizeTheme,
@@ -20,6 +23,10 @@ import {
   recalculateCheckout,
   selectQuickCash,
   inputManualCash,
+  normalizeStoredLowStockThreshold,
+  parseLowStockThresholdInput,
+  previewSalePaymentChange,
+  applySalePaymentChange,
 } from '../src/pos-domain.mjs';
 
 test('RF-001.1: shows Feria Navideña when no previous event setting exists', () => {
@@ -304,4 +311,234 @@ test('RF-001.24: keeps decrement button enabled on card when remaining stock hit
     canDecrement: true,
     canIncrement: false,
   });
+});
+
+// --- Spec 002 T1: Cambio de medio de pago y umbral de stock bajo ---
+
+const samplePaidSale = (overrides = {}) => ({
+  id: 'sale-1',
+  num: 14,
+  day: '2026-12-16',
+  ts: 1_700_000_100_000,
+  lines: [{ type: 'product', refId: 'p1', name: 'Papitas Twister', unitPrice: 1000, qty: 4 }],
+  subtotal: 4000,
+  discount: 500,
+  courtesyValue: 0,
+  total: 3500,
+  method: 'cash',
+  received: 10000,
+  change: 6500,
+  note: 'Juan, gorro rojo',
+  status: 'delivered',
+  deliveredAt: 1_700_000_200_000,
+  voided: false,
+  ...overrides,
+});
+
+test('RF-002.3: rejects payment edit on voided sales, invalid objects or unknown payment methods without mutating sales', () => {
+  const voidedSale = samplePaidSale({ voided: true });
+  const rVoid = previewSalePaymentChange(voidedSale, 'transfer');
+  assert.equal(rVoid.ok, false);
+
+  const rNull = previewSalePaymentChange(null, 'cash');
+  assert.equal(rNull.ok, false);
+
+  const rBadMethod = previewSalePaymentChange(samplePaidSale(), 'crypto');
+  assert.equal(rBadMethod.ok, false);
+
+  const sales = [voidedSale, samplePaidSale({ id: 'sale-2', method: 'transfer', received: null, change: null })];
+  const appliedVoid = applySalePaymentChange(sales, 'sale-1', 'card');
+  assert.equal(appliedVoid.ok, false);
+  assert.equal(appliedVoid.sales[0].method, 'cash');
+
+  const appliedMissing = applySalePaymentChange(sales, 'unknown-id', 'card');
+  assert.equal(appliedMissing.ok, false);
+});
+
+test('RF-002.4: exposes all four payment methods and previews total plus discount-removal warning when switching to courtesy', () => {
+  assert.deepEqual([...PAYMENT_METHODS], ['cash', 'transfer', 'card', 'courtesy']);
+
+  const withDiscount = samplePaidSale({ method: 'transfer', received: null, change: null, discount: 500, total: 3500 });
+  const previewCard = previewSalePaymentChange(withDiscount, 'card');
+  assert.equal(previewCard.ok, true);
+  assert.equal(previewCard.unchanged, false);
+  assert.equal(previewCard.clearsDiscountWarning, false);
+  assert.equal(previewCard.nextSale.total, 3500);
+
+  const previewCourtesy = previewSalePaymentChange(withDiscount, 'courtesy');
+  assert.equal(previewCourtesy.ok, true);
+  assert.equal(previewCourtesy.clearsDiscountWarning, true);
+  assert.equal(previewCourtesy.previousDiscount, 500);
+  assert.equal(previewCourtesy.nextSale.total, 0);
+  assert.equal(previewCourtesy.nextSale.courtesyValue, 4000);
+});
+
+test('RF-002.5: switches paid sale to transfer or card preserving metadata, discount and total while clearing cash fields', () => {
+  const original = samplePaidSale({ method: 'cash', discount: 500, total: 3500, received: 10000, change: 6500 });
+  const res = applySalePaymentChange([original], 'sale-1', 'transfer');
+  assert.equal(res.ok, true);
+  assert.equal(res.sale.method, 'transfer');
+  assert.equal(res.sale.id, 'sale-1');
+  assert.equal(res.sale.num, 14);
+  assert.equal(res.sale.day, '2026-12-16');
+  assert.equal(res.sale.ts, 1_700_000_100_000);
+  assert.deepEqual(res.sale.lines, original.lines);
+  assert.equal(res.sale.subtotal, 4000);
+  assert.equal(res.sale.discount, 500);
+  assert.equal(res.sale.total, 3500);
+  assert.equal(res.sale.courtesyValue, 0);
+  assert.equal(res.sale.status, 'delivered');
+  assert.equal(res.sale.deliveredAt, 1_700_000_200_000);
+  assert.equal(res.sale.note, 'Juan, gorro rojo');
+  assert.equal(res.sale.received, null);
+  assert.equal(res.sale.change, null);
+  // Inmutabilidad: la venta original no debe haberse mutado.
+  assert.equal(original.method, 'cash');
+  assert.equal(original.received, 10000);
+
+  const toCard = applySalePaymentChange([res.sale], 'sale-1', 'card');
+  assert.equal(toCard.ok, true);
+  assert.equal(toCard.sale.method, 'card');
+  assert.equal(toCard.sale.received, null);
+  assert.equal(toCard.sale.change, null);
+});
+
+test('RF-002.6: switches transfer or card sale to cash recording exact received amount and zero change', () => {
+  const fromCard = samplePaidSale({
+    method: 'card',
+    subtotal: 4000,
+    discount: 500,
+    total: 3500,
+    received: null,
+    change: null,
+    status: 'pending',
+    note: 'Mesa 2',
+  });
+  const res = applySalePaymentChange([fromCard], 'sale-1', 'cash');
+  assert.equal(res.ok, true);
+  assert.equal(res.sale.method, 'cash');
+  assert.equal(res.sale.subtotal, 4000);
+  assert.equal(res.sale.discount, 500);
+  assert.equal(res.sale.total, 3500);
+  assert.equal(res.sale.received, 3500);
+  assert.equal(res.sale.change, 0);
+  assert.equal(res.sale.note, 'Mesa 2');
+  assert.equal(res.sale.num, 14);
+  assert.equal(res.sale.status, 'pending');
+});
+
+test('RF-002.7: preserves all fields including original received and change when saving the same cash method', () => {
+  const cashWithChange = samplePaidSale({ method: 'cash', total: 3500, received: 10000, change: 6500 });
+  const preview = previewSalePaymentChange(cashWithChange, 'cash');
+  assert.equal(preview.ok, true);
+  assert.equal(preview.unchanged, true);
+  assert.equal(preview.nextSale.received, 10000);
+  assert.equal(preview.nextSale.change, 6500);
+
+  const applied = applySalePaymentChange([cashWithChange], 'sale-1', 'cash');
+  assert.equal(applied.ok, true);
+  assert.deepEqual(applied.sale, cashWithChange);
+});
+
+test('RF-002.8: switches paid sale to courtesy setting total and discount to 0 and courtesyValue to subtotal', () => {
+  const paid = samplePaidSale({ method: 'cash', subtotal: 4000, discount: 500, total: 3500, received: 5000, change: 1500 });
+  const res = applySalePaymentChange([paid], 'sale-1', 'courtesy');
+  assert.equal(res.ok, true);
+  assert.equal(res.sale.method, 'courtesy');
+  assert.equal(res.sale.total, 0);
+  assert.equal(res.sale.discount, 0);
+  assert.equal(res.sale.courtesyValue, 4000);
+  assert.equal(res.sale.received, null);
+  assert.equal(res.sale.change, null);
+  assert.deepEqual(res.sale.lines, paid.lines);
+  assert.equal(res.sale.num, 14);
+  assert.equal(res.sale.ts, paid.ts);
+  assert.equal(res.sale.status, 'delivered');
+  assert.equal(res.sale.note, 'Juan, gorro rojo');
+});
+
+test('RF-002.9: switches courtesy sale to paid method restoring total to subtotal and clearing courtesyValue', () => {
+  const courtesy = samplePaidSale({
+    method: 'courtesy',
+    subtotal: 4000,
+    discount: 0,
+    courtesyValue: 4000,
+    total: 0,
+    received: null,
+    change: null,
+  });
+
+  const toTransfer = applySalePaymentChange([courtesy], 'sale-1', 'transfer');
+  assert.equal(toTransfer.ok, true);
+  assert.equal(toTransfer.sale.method, 'transfer');
+  assert.equal(toTransfer.sale.courtesyValue, 0);
+  assert.equal(toTransfer.sale.discount, 0);
+  assert.equal(toTransfer.sale.total, 4000);
+  assert.equal(toTransfer.sale.received, null);
+  assert.equal(toTransfer.sale.change, null);
+  assert.equal(toTransfer.sale.note, 'Juan, gorro rojo');
+
+  const toCash = applySalePaymentChange([courtesy], 'sale-1', 'cash');
+  assert.equal(toCash.ok, true);
+  assert.equal(toCash.sale.method, 'cash');
+  assert.equal(toCash.sale.courtesyValue, 0);
+  assert.equal(toCash.sale.discount, 0);
+  assert.equal(toCash.sale.total, 4000);
+  assert.equal(toCash.sale.received, 4000);
+  assert.equal(toCash.sale.change, 0);
+  assert.equal(toCash.sale.num, 14);
+  assert.equal(toCash.sale.status, 'delivered');
+});
+
+test('RF-002.12: defaults lowStockThreshold to 5 on initial load and normalizes missing/invalid backup values', () => {
+  assert.equal(DEFAULT_LOW_STOCK_THRESHOLD, 5);
+  assert.equal(MAX_LOW_STOCK_THRESHOLD, 999);
+  assert.equal(createInitialState().lowStockThreshold, 5);
+
+  for (const invalid of [undefined, null, -1, -50, 2.5, '5', NaN, Infinity, {}]) {
+    assert.equal(normalizeStoredLowStockThreshold(invalid), 5);
+  }
+  assert.equal(normalizeStoredLowStockThreshold(1500), 999);
+
+  const migratedLegacy = migrateState({ products: [], sales: [] });
+  assert.equal(migratedLegacy.lowStockThreshold, 5);
+  assert.deepEqual(migratedLegacy.settings, { eventName: 'Feria Navideña', theme: 'carmín' });
+
+  const migratedBad = migrateState({ products: [], sales: [], lowStockThreshold: -3 });
+  assert.equal(migratedBad.lowStockThreshold, 5);
+
+  const migratedHigh = migrateState({ products: [], sales: [], lowStockThreshold: 2000 });
+  assert.equal(migratedHigh.lowStockThreshold, 999);
+});
+
+test('RF-002.13: parses and preserves valid integer lowStockThreshold between 1 and 999', () => {
+  assert.equal(parseLowStockThresholdInput('1'), 1);
+  assert.equal(parseLowStockThresholdInput(' 12 '), 12);
+  assert.equal(parseLowStockThresholdInput('999'), 999);
+
+  const migrated = migrateState({ products: [], sales: [], lowStockThreshold: 8 });
+  assert.equal(migrated.lowStockThreshold, 8);
+});
+
+test('RF-002.14: accepts 0 as lowStockThreshold to disable low-stock warning', () => {
+  assert.equal(parseLowStockThresholdInput('0'), 0);
+  assert.equal(normalizeStoredLowStockThreshold(0), 0);
+  assert.equal(migrateState({ products: [], sales: [], lowStockThreshold: 0 }).lowStockThreshold, 0);
+});
+
+test('RF-002.15: resets empty or non-integer threshold input to default 5', () => {
+  for (const badInput of ['', '   ', 'abc', '-5', '3.5', '12px']) {
+    assert.equal(parseLowStockThresholdInput(badInput), 5);
+  }
+});
+
+test('RF-002.16: caps threshold input values above 999 to 999', () => {
+  assert.equal(parseLowStockThresholdInput('1000'), 999);
+  assert.equal(parseLowStockThresholdInput('99999999999999999999'), 999);
+});
+
+test('RF-002.17: reset creates initial state with lowStockThreshold restored to 5', () => {
+  const reset = createInitialState(() => 'id-1');
+  assert.equal(reset.lowStockThreshold, 5);
+  assert.deepEqual(reset.settings, { eventName: 'Feria Navideña', theme: 'carmín' });
 });

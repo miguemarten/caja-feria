@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 0/7
+- Progreso: 1/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -18,7 +18,7 @@
   5. surge solapamiento entre tareas `(P)` → cancelar paralelismo y serializar.
 
 ## Fase 1 — Base y dominio puro
-- [ ] **T1** — Implementar lógica pura de cambio de medio de pago y umbral de stock bajo en `src/pos-domain.mjs`
+- [x] **T1** — Implementar lógica pura de cambio de medio de pago y umbral de stock bajo en `src/pos-domain.mjs`
   - Requisitos: RF-002.3, RF-002.4, RF-002.5, RF-002.6, RF-002.7, RF-002.8, RF-002.9, RF-002.12, RF-002.13, RF-002.14, RF-002.15, RF-002.16, RF-002.17
   - Dependencias: ninguna
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`
