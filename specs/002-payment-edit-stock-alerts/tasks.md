@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 5/7
+- Progreso: 6/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -60,7 +60,7 @@
   - Comando de comprobación: `node --test tests/ui-integration.test.mjs`
   - Hecho cuando: `node --test tests/ui-integration.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y la comprobación en Playwright WebKit (`390 × 844 px`) valida cambio de pago desde `Pedidos` y `Venta registrada`, actualización de caja/reportes, alertas ámbar/rojo en productos, combos y `Stock del día`, áreas táctiles `>= 44 px` (`RNF-002.2`), input `>= 16 px` y cero desbordamiento horizontal (`RNF-002.3`).
 
-- [ ] **T6** — Actualizar versión de caché offline `sw.js` (`caja-feria-v4`) y documentación de arquitectura
+- [x] **T6** — Actualizar versión de caché offline `sw.js` (`caja-feria-v4`) y documentación de arquitectura
   - Requisitos: RF-002.10, RF-002.12
   - Dependencias: T5
   - Archivos: `sw.js`, `tests/sw-assets.test.mjs`, `docs/ARQUITECTURA.md`

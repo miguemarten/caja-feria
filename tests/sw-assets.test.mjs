@@ -18,11 +18,11 @@ const EXPECTED_ASSETS = [
   './src/pos-sheets.mjs',
 ];
 
-test('RNF-001.4: sw.js uses caja-feria-v3 cache and caches all local static assets and ES modules with zero external URLs', () => {
+test('RNF-001.4, RF-002.10, RF-002.12: sw.js uses caja-feria-v4 cache and caches all local static assets and ES modules with zero external URLs', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
-  assert.match(sw, /const\s+CACHE\s*=\s*['"]caja-feria-v3['"]\s*;/);
+  assert.match(sw, /const\s+CACHE\s*=\s*['"]caja-feria-v4['"]\s*;/);
   assert.equal(/https?:\/\//i.test(sw), false, 'sw.js no debe contener URLs remotas');
 
   const match = sw.match(/const\s+ASSETS\s*=\s*\[([^\]]+)\]/s);
