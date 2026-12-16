@@ -3,6 +3,12 @@
 <!-- Una entrada por sesión, la más reciente arriba. La escribe /cerrar-sesion.
      Es la memoria entre sesiones: al empezar, se lee la última entrada. -->
 
+## 2026-12-16
+- Hecho: especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `78/78` tests, sintaxis PWA, trazabilidad `30/30`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `002-payment-edit-stock-alerts`; integración en `main`, publicación de versión `v0.3.0` (`CHANGELOG.md` + etiqueta anotada `v0.3.0`) y `push` a `origin/main` para actualizar GitHub Pages (`caja-feria-v4`).
+- Spec activa: ninguna (`002-payment-edit-stock-alerts` cerrada en estado `implementada`, `7/7`).
+- Pendiente: validar la actualización offline de la PWA (`caja-feria-v4`) en el iPhone (respaldo JSON previo recomendado) probando el cambio de medio de pago y las alertas visuales de stock; opcionalmente atender en una futura iteración las 2 notas menores defensivas de `revisor-sdd`.
+- Siguiente paso: abrir `https://miguemarten.github.io/caja-feria/` en el iPhone para comprobar `v0.3.0` y, para la siguiente evolución del roadmap, ejecutar `/especificar 003`.
+
 ## 2026-12-15
 - Hecho: especificación, planificación, implementación TDD (`T1`–`T7`, hallazgos `V1`–`V3`) y verificación final (`T8`, `46/46` tests, `30/30` trazabilidad, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `001-pos-visual-redesign`; integración en `main`, publicación de versión `v0.2.0` (`CHANGELOG.md` + etiqueta anotada `v0.2.0`) y `push` a `origin/main` para actualizar GitHub Pages.
 - Spec activa: ninguna (`001-pos-visual-redesign` cerrada en estado `implementada`, `11/11`).

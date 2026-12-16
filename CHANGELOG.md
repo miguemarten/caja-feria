@@ -10,6 +10,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.3.0] - 2026-12-16
+
 ### Agregado
 - Cambio rápido de medio de pago en ventas confirmadas (desde tarjetas en `Pedidos` y desde el resumen `Venta registrada` recién confirmada) entre `Efectivo` (asumiendo pago exacto), `Transferencia`, `Tarjeta MP` y `Cortesía`, con vista previa de totales, aviso si `Cortesía` anula un descuento previo y recálculo inmediato de ventas netas, caja esperada, arqueo, reportes y exportación `.xlsx`.
 - Alertas visuales de stock en `Vender` (productos y combos) y `Stock del día` en `Caja`: chapas de alto contraste y acento cromático en ámbar (`"¡Queda 1!"` / `"¡Quedan N!"` / `"Stock bajo"`) y rojo (`"AGOTADO"`), además de `"0 más · en pedido"` cuando el remanente del día se agota por ítems ya en el pedido actual, conservando la posición de cada tarjeta en la grilla.
