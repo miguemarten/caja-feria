@@ -1,5 +1,7 @@
 // Controlador y validadores puros de paneles deslizables integrados para Caja Feria.
 
+import { PAYMENT_METHODS, previewSalePaymentChange } from './pos-domain.mjs';
+
 const MAX_SAFE_DIGITS = 15;
 
 const parseDigits = raw => {
@@ -186,4 +188,63 @@ export function openNestedConfirm(currentSheet, confirmSpec) {
  */
 export function cancelSheet(activeSheet) {
   return activeSheet?.previousSheet ?? null;
+}
+
+/**
+ * Construye el panel integrado de cambio de medio de pago para una venta no anulada.
+ * @param {object} sale
+ * @param {object | null} [previousSheet]
+ */
+export function createPaymentEditSheet(sale, previousSheet = null) {
+  if (!sale || typeof sale !== 'object' || sale.voided === true) {
+    return null;
+  }
+  const currentMethod = typeof sale.method === 'string' && PAYMENT_METHODS.includes(sale.method)
+    ? sale.method
+    : 'cash';
+  const preview = previewSalePaymentChange(sale, currentMethod);
+  if (!preview.ok) {
+    return null;
+  }
+  return {
+    kind: 'edit-payment',
+    saleId: sale.id,
+    num: sale.num,
+    currentMethod,
+    selectedMethod: currentMethod,
+    preview,
+    previousSheet: previousSheet || null,
+  };
+}
+
+/**
+ * Actualiza la selección de medio de pago y recalcula la vista previa dentro del panel.
+ * @param {object} sheet
+ * @param {object} sale
+ * @param {string} nextMethod
+ */
+export function selectPaymentEditMethod(sheet, sale, nextMethod) {
+  if (!sheet || sheet.kind !== 'edit-payment') return sheet;
+  const preview = previewSalePaymentChange(sale, nextMethod);
+  if (!preview.ok) return sheet;
+  return {
+    ...sheet,
+    selectedMethod: nextMethod,
+    preview,
+  };
+}
+
+/**
+ * Resuelve el panel siguiente al confirmar (updatedSale !== null) o cancelar (updatedSale === null).
+ * @param {object | null | undefined} sheet
+ * @param {object | null} [updatedSale]
+ */
+export function resolvePaymentEditReturn(sheet, updatedSale = null) {
+  if (updatedSale) {
+    if (sheet?.previousSheet?.kind === 'sale-success') {
+      return { ...sheet.previousSheet, sale: updatedSale };
+    }
+    return null;
+  }
+  return cancelSheet(sheet);
 }

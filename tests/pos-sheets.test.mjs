@@ -14,6 +14,9 @@ import {
   applyUnifiedCartAction,
   openNestedConfirm,
   cancelSheet,
+  createPaymentEditSheet,
+  selectPaymentEditMethod,
+  resolvePaymentEditReturn,
 } from '../src/pos-sheets.mjs';
 
 test('RF-001.11: creates unified order and checkout sheet view and keeps panel open while items remain', () => {
@@ -123,4 +126,74 @@ test('RF-001.27: returns to previous edited sheet when cancelling a nested confi
   assert.deepEqual(nested.previousSheet, formSheet);
   assert.deepEqual(cancelSheet(nested), formSheet);
   assert.equal(cancelSheet(formSheet), null);
+});
+
+// --- Spec 002 T3: Controlador del panel deslizable de cambio de medio de pago ---
+
+test('RF-002.3: returns null when trying to open payment edit sheet for a voided or invalid sale', () => {
+  assert.equal(createPaymentEditSheet(null), null);
+  assert.equal(createPaymentEditSheet({ id: 's1', num: 4, method: 'cash', subtotal: 2000, total: 2000, voided: true }), null);
+});
+
+test('RF-002.4: builds edit-payment sheet preselecting current method and updates preview on method change', () => {
+  const sale = {
+    id: 's1',
+    num: 7,
+    method: 'transfer',
+    subtotal: 4000,
+    discount: 500,
+    courtesyValue: 0,
+    total: 3500,
+    received: null,
+    change: null,
+    voided: false,
+  };
+  const sheet = createPaymentEditSheet(sale);
+  assert.equal(sheet.kind, 'edit-payment');
+  assert.equal(sheet.saleId, 's1');
+  assert.equal(sheet.num, 7);
+  assert.equal(sheet.currentMethod, 'transfer');
+  assert.equal(sheet.selectedMethod, 'transfer');
+  assert.equal(sheet.preview.ok, true);
+  assert.equal(sheet.preview.unchanged, true);
+  assert.equal(sheet.previousSheet, null);
+
+  const selectedCourtesy = selectPaymentEditMethod(sheet, sale, 'courtesy');
+  assert.equal(selectedCourtesy.selectedMethod, 'courtesy');
+  assert.equal(selectedCourtesy.preview.ok, true);
+  assert.equal(selectedCourtesy.preview.clearsDiscountWarning, true);
+  assert.equal(selectedCourtesy.preview.nextSale.total, 0);
+
+  const selectedInvalid = selectPaymentEditMethod(selectedCourtesy, sale, 'unknown');
+  assert.equal(selectedInvalid.selectedMethod, 'courtesy');
+});
+
+test('RF-002.11: returns to updated or intact sale-success when opened from there, or closes toward Pedidos', () => {
+  const sale = {
+    id: 's1',
+    num: 7,
+    method: 'cash',
+    subtotal: 3000,
+    discount: 0,
+    courtesyValue: 0,
+    total: 3000,
+    received: 5000,
+    change: 2000,
+    voided: false,
+  };
+  const fromSuccess = createPaymentEditSheet(sale, { kind: 'sale-success', sale });
+  const updatedSale = { ...sale, method: 'transfer', received: null, change: null };
+
+  // Confirmar desde Venta registrada regresa al resumen actualizado.
+  const confirmFromSuccess = resolvePaymentEditReturn(fromSuccess, updatedSale);
+  assert.deepEqual(confirmFromSuccess, { kind: 'sale-success', sale: updatedSale });
+
+  // Cancelar desde Venta registrada regresa al resumen con la venta intacta.
+  const cancelFromSuccess = resolvePaymentEditReturn(fromSuccess, null);
+  assert.deepEqual(cancelFromSuccess, { kind: 'sale-success', sale });
+
+  // Desde Pedidos (previousSheet = null) cierra el panel tanto al confirmar como al cancelar.
+  const fromOrders = createPaymentEditSheet(sale, null);
+  assert.equal(resolvePaymentEditReturn(fromOrders, updatedSale), null);
+  assert.equal(resolvePaymentEditReturn(fromOrders, null), null);
 });
