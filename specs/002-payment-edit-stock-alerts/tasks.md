@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 1/7
+- Progreso: 2/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -26,7 +26,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y las pruebas de `Spec 001` siguen intactas en verde.
 
-- [ ] **T2** — Implementar cálculo puro de alertas de stock bajo y agotado para productos, combos y `Stock del día` en `src/pos-domain.mjs`
+- [x] **T2** — Implementar cálculo puro de alertas de stock bajo y agotado para productos, combos y `Stock del día` en `src/pos-domain.mjs`
   - Requisitos: RF-002.14, RF-002.18, RF-002.19, RF-002.20, RF-002.21, RF-002.22, RF-002.23, RF-002.24, RF-002.25, RF-002.26, RF-002.27, RF-002.28, RF-002.29, RNF-002.1
   - Dependencias: T1
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`

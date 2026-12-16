@@ -511,3 +511,121 @@ export function applySalePaymentChange(sales, saleId, nextMethod) {
   const nextSales = list.map((s, i) => (i === idx ? preview.nextSale : s));
   return { ok: true, sale: preview.nextSale, sales: nextSales };
 }
+
+/**
+ * Formatea la chapa textual de pocas unidades según singular/plural en español.
+ * @param {number} units
+ * @returns {string}
+ */
+export function formatLowStockBadge(units) {
+  const n = Math.floor(Number(units) || 0);
+  if (n < 1) return '';
+  return n === 1 ? '¡Queda 1!' : `¡Quedan ${n}!`;
+}
+
+/**
+ * Clasifica el estado de alerta de stock de un producto en Vender distinguiendo agotado real vs tope en pedido.
+ * @param {{ dayRemaining?: number | null, inCartUnits?: number, cartQty?: number, threshold?: number }} [params]
+ */
+export function getProductTileStockAlert({
+  dayRemaining = null,
+  inCartUnits = 0,
+  cartQty = 0,
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+} = {}) {
+  const canDecrement = roundClp(cartQty) > 0;
+  if (dayRemaining === null || dayRemaining === undefined || !Number.isFinite(Number(dayRemaining))) {
+    return { level: 'untracked', badgeText: '', neutralText: '', canDecrement };
+  }
+  const dayRem = Math.floor(Number(dayRemaining));
+  if (dayRem <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO', neutralText: '', available: 0, canDecrement };
+  }
+  const available = Math.max(0, dayRem - roundClp(inCartUnits));
+  if (available <= 0) {
+    return { level: 'in-order-max', badgeText: '0 más · en pedido', neutralText: '', available: 0, canDecrement };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && available <= safeThreshold) {
+    return { level: 'low', badgeText: formatLowStockBadge(available), neutralText: '', available, canDecrement };
+  }
+  return { level: 'normal', badgeText: '', neutralText: `Quedan ${available}`, available, canDecrement };
+}
+
+/**
+ * Calcula la alerta de stock para un combo a partir de su ingrediente con menor disponibilidad controlada.
+ * @param {{ items?: Array<{ productId: string, qty: number }>, dayRemainingByProduct?: Record<string, number | null>, inCartUnitsByProduct?: Record<string, number>, cartQty?: number, threshold?: number }} [params]
+ */
+export function getComboTileStockAlert({
+  items = [],
+  dayRemainingByProduct = {},
+  inCartUnitsByProduct = {},
+  cartQty = 0,
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+} = {}) {
+  const canDecrement = roundClp(cartQty) > 0;
+  const reqByProduct = new Map();
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (!item || typeof item.productId !== 'string') continue;
+      const q = Math.floor(Number(item.qty) || 0);
+      if (q > 0) {
+        reqByProduct.set(item.productId, (reqByProduct.get(item.productId) || 0) + q);
+      }
+    }
+  }
+
+  let hasTrackedIngredient = false;
+  let minDayCombos = Infinity;
+  let minAvailCombos = Infinity;
+  const remMap = isPlainObject(dayRemainingByProduct) ? dayRemainingByProduct : {};
+  const cartMap = isPlainObject(inCartUnitsByProduct) ? inCartUnitsByProduct : {};
+
+  for (const [pid, reqQty] of reqByProduct.entries()) {
+    const rawRem = Object.hasOwn(remMap, pid) ? remMap[pid] : null;
+    if (rawRem === null || rawRem === undefined || !Number.isFinite(Number(rawRem))) continue;
+    hasTrackedIngredient = true;
+    const dayRem = Math.floor(Number(rawRem));
+    const inCart = Object.hasOwn(cartMap, pid) ? roundClp(cartMap[pid]) : 0;
+    const dayCombos = Math.floor(Math.max(0, dayRem) / reqQty);
+    const availCombos = Math.floor(Math.max(0, dayRem - inCart) / reqQty);
+    if (dayCombos < minDayCombos) minDayCombos = dayCombos;
+    if (availCombos < minAvailCombos) minAvailCombos = availCombos;
+  }
+
+  if (!hasTrackedIngredient) {
+    return { level: 'untracked', badgeText: '', canDecrement };
+  }
+  if (minDayCombos <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO', available: 0, canDecrement };
+  }
+  if (minAvailCombos <= 0) {
+    return { level: 'in-order-max', badgeText: '0 más · en pedido', available: 0, canDecrement };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && minAvailCombos <= safeThreshold) {
+    return { level: 'low', badgeText: formatLowStockBadge(minAvailCombos), available: minAvailCombos, canDecrement };
+  }
+  return { level: 'normal', badgeText: '', available: minAvailCombos, canDecrement };
+}
+
+/**
+ * Clasifica la fila de Stock del día en Caja en rojo (AGOTADO), ámbar (Stock bajo) o normal.
+ * @param {number | null | undefined} dayRemaining
+ * @param {number} [threshold]
+ * @returns {{ level: 'untracked' | 'exhausted' | 'low' | 'normal', badgeText: string }}
+ */
+export function getCashDayStockAlert(dayRemaining, threshold = DEFAULT_LOW_STOCK_THRESHOLD) {
+  if (dayRemaining === null || dayRemaining === undefined || !Number.isFinite(Number(dayRemaining))) {
+    return { level: 'untracked', badgeText: '' };
+  }
+  const dayRem = Math.floor(Number(dayRemaining));
+  if (dayRem <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO' };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && dayRem <= safeThreshold) {
+    return { level: 'low', badgeText: 'Stock bajo' };
+  }
+  return { level: 'normal', badgeText: '' };
+}
