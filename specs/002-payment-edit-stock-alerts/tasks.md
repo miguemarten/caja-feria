@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 4/7
+- Progreso: 5/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -52,7 +52,7 @@
   - Hecho cuando: `node --test tests/styles.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
 ## Fase 3 — Integración en interfaz y caché PWA
-- [ ] **T5** — Integrar cambio de medio de pago, ajuste de umbral y alertas visuales de stock en `index.html`
+- [x] **T5** — Integrar cambio de medio de pago, ajuste de umbral y alertas visuales de stock en `index.html`
   - Requisitos: RF-002.1, RF-002.2, RF-002.3, RF-002.4, RF-002.5, RF-002.6, RF-002.7, RF-002.8, RF-002.9, RF-002.10, RF-002.11, RF-002.13, RF-002.14, RF-002.15, RF-002.16, RF-002.17, RF-002.18, RF-002.19, RF-002.20, RF-002.21, RF-002.22, RF-002.23, RF-002.24, RF-002.25, RF-002.26, RF-002.27, RF-002.28, RF-002.29, RNF-002.1, RNF-002.2, RNF-002.3
   - Dependencias: T2, T3, T4
   - Archivos: `index.html`, `tests/ui-integration.test.mjs`
