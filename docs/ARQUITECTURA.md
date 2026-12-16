@@ -3,14 +3,14 @@
 > Describe cómo está construido el sistema **hoy**; el porqué de cada elección está en [`docs/decisiones/`](decisiones/). Se actualiza al cerrar specs o cambios estructurales.
 
 ## Visión general
-`Caja Feria` es una aplicación web progresiva (PWA) estática sin dependencias externas ni backend. La interfaz en `index.html` y `styles.css` importa módulos ES nativos (`src/icons.mjs`, `src/pos-domain.mjs`, `src/pos-sheets.mjs`), persiste los datos en `localStorage` (`cajaFeria.v1`), se cachea offline mediante `sw.js` (`caja-feria-v2`) y genera respaldos `.json` y reportes `.xlsx` (OOXML en ZIP) íntegramente en el cliente.
+`Caja Feria` es una aplicación web progresiva (PWA) estática sin dependencias externas ni backend. La interfaz en `index.html` y `styles.css` importa módulos ES nativos (`src/icons.mjs`, `src/pos-domain.mjs`, `src/pos-sheets.mjs`), persiste los datos en `localStorage` (`cajaFeria.v1`), se cachea offline mediante `sw.js` (`caja-feria-v4`) y genera respaldos `.json` y reportes `.xlsx` (OOXML en ZIP) íntegramente en el cliente.
 
 ```mermaid
 flowchart LR
     UI["index.html + styles.css"] --> MOD["src/{icons,pos-domain,pos-sheets}.mjs"]
     UI <--> LS["localStorage (cajaFeria.v1)"]
     UI --> Export["navigator.share / descarga (.json, .xlsx)"]
-    SW["sw.js (Service Worker offline)"] <--> Cache["Cache Storage (caja-feria-v2)"]
+    SW["sw.js (Service Worker offline)"] <--> Cache["Cache Storage (caja-feria-v4)"]
     Browser["Safari iOS / PWA standalone"] --> SW
     SW --> UI
 ```
@@ -18,8 +18,8 @@ flowchart LR
 ## Capas y módulos
 | Capa | Ubicación actual | Responsabilidad |
 | :-- | :-- | :-- |
-| Interfaz | `index.html` (`view*`, `renderSheet`), `styles.css` (`[data-theme]`, layout móvil), `src/icons.mjs` | Renderizado táctil, 4 temas de acento, iconografía SVG continua y captura de eventos |
-| Dominio | `src/pos-domain.mjs`, `src/pos-sheets.mjs` y cálculo contable en `index.html` (`expandUnits`, `soldUnits`, `remaining`, `canAdd`, `summarize`, `expectedCash`) | Configuración de evento/tema, tarjetas con resta directa, máquina `Exacto`/denominaciones CLP, paneles integrados con pila `previousSheet`, validación/migración de respaldos y arqueos |
+| Interfaz | `index.html` (`view*`, `renderSheet`), `styles.css` (`[data-theme]`, layout móvil), `src/icons.mjs` | Renderizado táctil, 4 temas de acento, chapas de alerta de stock, cambio rápido de medio de pago, iconografía SVG continua y captura de eventos |
+| Dominio | `src/pos-domain.mjs`, `src/pos-sheets.mjs` y cálculo contable en `index.html` (`expandUnits`, `soldUnits`, `remaining`, `canAdd`, `summarize`, `expectedCash`) | Configuración de evento/tema y umbral de stock bajo, cambio de medio de pago post-venta, alertas de stock en productos/combos/`Caja`, tarjetas con resta directa, máquina `Exacto`/denominaciones CLP, paneles integrados con pila `previousSheet`, validación/migración de respaldos y arqueos |
 | Datos e integraciones | `index.html` (`load`, `save`, `buildXlsx`, `reportSheets`, `shareOrDownload`) + `sw.js` | Persistencia en `localStorage`, exportación `.json`/`.xlsx` y caché offline |
 
 ## Estructura de carpetas
@@ -27,7 +27,7 @@ flowchart LR
 caja-feria/
 ├── index.html                   # Shell PWA, vistas POS y exportador .xlsx
 ├── styles.css                   # Sistema visual adaptable a 4 temas y ergonomía táctil
-├── sw.js                        # Service worker (caché caja-feria-v2, cache-first + actualización)
+├── sw.js                        # Service worker (caché caja-feria-v4, cache-first + actualización)
 ├── manifest.webmanifest         # Metadatos PWA para instalación en iPhone
 ├── icon-180.png / icon-512.png  # Íconos de aplicación
 ├── src/                         # Módulos ES nativos (icons, pos-domain, pos-sheets)
@@ -43,6 +43,7 @@ caja-feria/
 - `version`: entero de versión del esquema (`1`).
 - `settings`: `{ eventName, theme }` (por defecto `"Feria Navideña"` y `"carmín"`).
 - `lastBackup`: marca temporal en ms del último respaldo exportado o `null`.
+- `lowStockThreshold`: entero en `0..999` (por defecto `5`; `0` desactiva alertas de pocas unidades manteniendo agotado).
 - `products[]`: `{ id, name, price, active }`.
 - `combos[]`: `{ id, name, price, items: [{ productId, qty }], active }`.
 - `days{}` (indexado por `YYYY-MM-DD`): `{ date, openingCash, nextNum, stock: { [productId]: number|null }, closed, countedCash, expectedAtClose, closedAt }`.

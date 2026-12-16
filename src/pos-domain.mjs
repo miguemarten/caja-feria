@@ -6,6 +6,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 export const THEMES = Object.freeze(['carmín', 'esmeralda', 'azul', 'grafito']);
+export const PAYMENT_METHODS = Object.freeze(['cash', 'transfer', 'card', 'courtesy']);
+export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
+export const MAX_LOW_STOCK_THRESHOLD = 999;
 
 const MAX_EVENT_NAME_LENGTH = 40;
 const MINUTE_MS = 60_000;
@@ -135,6 +138,7 @@ export function createInitialState(uidFn = defaultUid) {
     sales: [],
     expenses: [],
     lastBackup: null,
+    lowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD,
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -195,6 +199,7 @@ export function migrateState(raw, seedFactory = createInitialState) {
     sales,
     expenses,
     lastBackup: typeof src.lastBackup === 'number' && Number.isFinite(src.lastBackup) ? src.lastBackup : null,
+    lowStockThreshold: normalizeStoredLowStockThreshold(src.lowStockThreshold),
     settings: {
       eventName: hasEventName ? normalizeEventName(rawSettings.eventName) : DEFAULT_SETTINGS.eventName,
       theme: normalizeTheme(rawSettings.theme),
@@ -366,4 +371,261 @@ export function inputManualCash(co, subtotal, rawInput) {
     { ...co, method: 'cash', exactMode: false, received: parseInt(digits, 10) || 0 },
     subtotal,
   );
+}
+
+/**
+ * Normaliza un umbral almacenado en respaldo o estado local al rango entero 0..999 (por defecto 5).
+ * @param {unknown} raw
+ * @returns {number}
+ */
+export function normalizeStoredLowStockThreshold(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && Number.isInteger(raw) && raw >= 0) {
+    return Math.min(MAX_LOW_STOCK_THRESHOLD, raw);
+  }
+  return DEFAULT_LOW_STOCK_THRESHOLD;
+}
+
+/**
+ * Valida la entrada de texto del umbral de stock bajo en Ajustes (vacío o inválido vuelve a 5).
+ * @param {unknown} raw
+ * @returns {number}
+ */
+export function parseLowStockThresholdInput(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return DEFAULT_LOW_STOCK_THRESHOLD;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    return MAX_LOW_STOCK_THRESHOLD;
+  }
+  return Math.min(MAX_LOW_STOCK_THRESHOLD, parsed);
+}
+
+/**
+ * Calcula la vista previa y el estado resultante al cambiar el medio de pago de una venta confirmada.
+ * @param {object} sale
+ * @param {string} nextMethod
+ * @returns {{ ok: true, unchanged: boolean, clearsDiscountWarning: boolean, previousDiscount: number, nextSale: object } | { ok: false, error: string }}
+ */
+export function previewSalePaymentChange(sale, nextMethod) {
+  if (!isPlainObject(sale)) {
+    return { ok: false, error: 'Venta no válida.' };
+  }
+  if (sale.voided === true) {
+    return { ok: false, error: 'No se puede cambiar el medio de pago de una venta anulada.' };
+  }
+  if (typeof nextMethod !== 'string' || !PAYMENT_METHODS.includes(nextMethod)) {
+    return { ok: false, error: 'Medio de pago no válido.' };
+  }
+
+  const currentMethod = typeof sale.method === 'string' && PAYMENT_METHODS.includes(sale.method)
+    ? sale.method
+    : 'cash';
+  const subtotal = roundClp(sale.subtotal);
+  const prevDiscount = Math.min(subtotal, roundClp(sale.discount));
+
+  if (nextMethod === currentMethod) {
+    return {
+      ok: true,
+      unchanged: true,
+      clearsDiscountWarning: false,
+      previousDiscount: prevDiscount,
+      nextSale: { ...sale },
+    };
+  }
+
+  if (nextMethod === 'courtesy') {
+    // Las cortesías descuentan stock sin sumar a ventas netas ni a efectivo esperado (Constitución Art. VII).
+    return {
+      ok: true,
+      unchanged: false,
+      clearsDiscountWarning: prevDiscount > 0,
+      previousDiscount: prevDiscount,
+      nextSale: {
+        ...sale,
+        method: 'courtesy',
+        discount: 0,
+        courtesyValue: subtotal,
+        total: 0,
+        received: null,
+        change: null,
+      },
+    };
+  }
+
+  const isCash = nextMethod === 'cash';
+  if (currentMethod === 'courtesy') {
+    return {
+      ok: true,
+      unchanged: false,
+      clearsDiscountWarning: false,
+      previousDiscount: prevDiscount,
+      nextSale: {
+        ...sale,
+        method: nextMethod,
+        courtesyValue: 0,
+        discount: 0,
+        total: subtotal,
+        received: isCash ? subtotal : null,
+        change: isCash ? 0 : null,
+      },
+    };
+  }
+
+  const total = Math.max(0, subtotal - prevDiscount);
+  return {
+    ok: true,
+    unchanged: false,
+    clearsDiscountWarning: false,
+    previousDiscount: prevDiscount,
+    nextSale: {
+      ...sale,
+      method: nextMethod,
+      courtesyValue: 0,
+      discount: prevDiscount,
+      total,
+      received: isCash ? total : null,
+      change: isCash ? 0 : null,
+    },
+  };
+}
+
+/**
+ * Aplica de forma inmutable el cambio de medio de pago sobre una lista de ventas por ID.
+ * @param {Array<object>} sales
+ * @param {string} saleId
+ * @param {string} nextMethod
+ * @returns {{ ok: true, sale: object, sales: Array<object> } | { ok: false, error: string, sales: Array<object> }}
+ */
+export function applySalePaymentChange(sales, saleId, nextMethod) {
+  const list = Array.isArray(sales) ? sales : [];
+  const idx = list.findIndex(s => s && s.id === saleId);
+  if (idx === -1) {
+    return { ok: false, error: 'Venta no encontrada.', sales: list.slice() };
+  }
+  const preview = previewSalePaymentChange(list[idx], nextMethod);
+  if (!preview.ok) {
+    return { ok: false, error: preview.error, sales: list.slice() };
+  }
+  const nextSales = list.map((s, i) => (i === idx ? preview.nextSale : s));
+  return { ok: true, sale: preview.nextSale, sales: nextSales };
+}
+
+/**
+ * Formatea la chapa textual de pocas unidades según singular/plural en español.
+ * @param {number} units
+ * @returns {string}
+ */
+export function formatLowStockBadge(units) {
+  const n = Math.floor(Number(units) || 0);
+  if (n < 1) return '';
+  return n === 1 ? '¡Queda 1!' : `¡Quedan ${n}!`;
+}
+
+/**
+ * Clasifica el estado de alerta de stock de un producto en Vender distinguiendo agotado real vs tope en pedido.
+ * @param {{ dayRemaining?: number | null, inCartUnits?: number, cartQty?: number, threshold?: number }} [params]
+ */
+export function getProductTileStockAlert({
+  dayRemaining = null,
+  inCartUnits = 0,
+  cartQty = 0,
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+} = {}) {
+  const canDecrement = roundClp(cartQty) > 0;
+  if (dayRemaining === null || dayRemaining === undefined || !Number.isFinite(Number(dayRemaining))) {
+    return { level: 'untracked', badgeText: '', neutralText: '', canDecrement };
+  }
+  const dayRem = Math.floor(Number(dayRemaining));
+  if (dayRem <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO', neutralText: '', available: 0, canDecrement };
+  }
+  const available = Math.max(0, dayRem - roundClp(inCartUnits));
+  if (available <= 0) {
+    return { level: 'in-order-max', badgeText: '0 más · en pedido', neutralText: '', available: 0, canDecrement };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && available <= safeThreshold) {
+    return { level: 'low', badgeText: formatLowStockBadge(available), neutralText: '', available, canDecrement };
+  }
+  return { level: 'normal', badgeText: '', neutralText: `Quedan ${available}`, available, canDecrement };
+}
+
+/**
+ * Calcula la alerta de stock para un combo a partir de su ingrediente con menor disponibilidad controlada.
+ * @param {{ items?: Array<{ productId: string, qty: number }>, dayRemainingByProduct?: Record<string, number | null>, inCartUnitsByProduct?: Record<string, number>, cartQty?: number, threshold?: number }} [params]
+ */
+export function getComboTileStockAlert({
+  items = [],
+  dayRemainingByProduct = {},
+  inCartUnitsByProduct = {},
+  cartQty = 0,
+  threshold = DEFAULT_LOW_STOCK_THRESHOLD,
+} = {}) {
+  const canDecrement = roundClp(cartQty) > 0;
+  const reqByProduct = new Map();
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (!item || typeof item.productId !== 'string') continue;
+      const q = Math.floor(Number(item.qty) || 0);
+      if (q > 0) {
+        reqByProduct.set(item.productId, (reqByProduct.get(item.productId) || 0) + q);
+      }
+    }
+  }
+
+  let hasTrackedIngredient = false;
+  let minDayCombos = Infinity;
+  let minAvailCombos = Infinity;
+  const remMap = isPlainObject(dayRemainingByProduct) ? dayRemainingByProduct : {};
+  const cartMap = isPlainObject(inCartUnitsByProduct) ? inCartUnitsByProduct : {};
+
+  for (const [pid, reqQty] of reqByProduct.entries()) {
+    const rawRem = Object.hasOwn(remMap, pid) ? remMap[pid] : null;
+    if (rawRem === null || rawRem === undefined || !Number.isFinite(Number(rawRem))) continue;
+    hasTrackedIngredient = true;
+    const dayRem = Math.floor(Number(rawRem));
+    const inCart = Object.hasOwn(cartMap, pid) ? roundClp(cartMap[pid]) : 0;
+    const dayCombos = Math.floor(Math.max(0, dayRem) / reqQty);
+    const availCombos = Math.floor(Math.max(0, dayRem - inCart) / reqQty);
+    if (dayCombos < minDayCombos) minDayCombos = dayCombos;
+    if (availCombos < minAvailCombos) minAvailCombos = availCombos;
+  }
+
+  if (!hasTrackedIngredient) {
+    return { level: 'untracked', badgeText: '', canDecrement };
+  }
+  if (minDayCombos <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO', available: 0, canDecrement };
+  }
+  if (minAvailCombos <= 0) {
+    return { level: 'in-order-max', badgeText: '0 más · en pedido', available: 0, canDecrement };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && minAvailCombos <= safeThreshold) {
+    return { level: 'low', badgeText: formatLowStockBadge(minAvailCombos), available: minAvailCombos, canDecrement };
+  }
+  return { level: 'normal', badgeText: '', available: minAvailCombos, canDecrement };
+}
+
+/**
+ * Clasifica la fila de Stock del día en Caja en rojo (AGOTADO), ámbar (Stock bajo) o normal.
+ * @param {number | null | undefined} dayRemaining
+ * @param {number} [threshold]
+ * @returns {{ level: 'untracked' | 'exhausted' | 'low' | 'normal', badgeText: string }}
+ */
+export function getCashDayStockAlert(dayRemaining, threshold = DEFAULT_LOW_STOCK_THRESHOLD) {
+  if (dayRemaining === null || dayRemaining === undefined || !Number.isFinite(Number(dayRemaining))) {
+    return { level: 'untracked', badgeText: '' };
+  }
+  const dayRem = Math.floor(Number(dayRemaining));
+  if (dayRem <= 0) {
+    return { level: 'exhausted', badgeText: 'AGOTADO' };
+  }
+  const safeThreshold = normalizeStoredLowStockThreshold(threshold);
+  if (safeThreshold >= 1 && dayRem <= safeThreshold) {
+    return { level: 'low', badgeText: 'Stock bajo' };
+  }
+  return { level: 'normal', badgeText: '' };
 }

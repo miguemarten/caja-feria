@@ -10,8 +10,9 @@
 
 ## Hito 1 — Evolución para próximas ferias (candidatos a `/especificar`)
 - [x] 001 — Rediseño visual POS, ergonomía táctil y blindaje operativo ([specs/001-pos-visual-redesign/](../specs/001-pos-visual-redesign/spec.md))
-- [ ] 002 — Gestión de eventos o campañas independientes (separar feria navideña de futuras ferias conservando catálogo) (`/especificar 002`)
-- [ ] 003 — Extracción modular del núcleo contable/stock con suite unitaria de regresión (`/especificar 003`)
+- [x] 002 — Cambio de medio de pago y alertas visuales de stock ([specs/002-payment-edit-stock-alerts/](../specs/002-payment-edit-stock-alerts/spec.md))
+- [ ] 003 — Gestión de eventos o campañas independientes (separar feria navideña de futuras ferias conservando catálogo) (`/especificar 003`)
+- [ ] 004 — Extracción modular del núcleo contable/stock con suite unitaria de regresión (`/especificar 004`)
 
 ## Ideas para después
 - Plantillas rápidas de gastos frecuentes o medios de pago configurables por feria (solo si surge la necesidad real tras usar v1 en terreno).

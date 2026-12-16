@@ -58,3 +58,25 @@ test('RNF-001.3 and RNF-001.5 CSS contracts: defines >=44px interactive targets 
   assert.match(css, /body\s*\{[^}]*padding-bottom:\s*calc\(86px \+ env\(safe-area-inset-bottom\)\)/);
   assert.match(css, /body\.has-cartbar\s*\{[^}]*padding-bottom:\s*calc\(160px \+ env\(safe-area-inset-bottom\)\)/);
 });
+
+// --- Spec 002 T4: Alertas visuales de stock bajo/agotado y botonera adaptable ---
+
+test('RF-002.18, RF-002.19, RF-002.20, RF-002.24, RF-002.26, RNF-002.1: defines high-contrast tile stock states and compact pills without horizontal overflow', () => {
+  const css = readCss();
+  assert.match(css, /\.tile\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /\.tile\.stock-low\s*\{[^}]*border-color:/);
+  assert.match(css, /\.tile\.stock-exhausted\s*\{[^}]*border-color:/);
+  assert.match(css, /\.tile\.stock-exhausted\s+\.tile-main\s*\{[^}]*opacity:\s*1/);
+  assert.match(css, /\.tile\.stock-order-max\s+\.tile-main\s*\{/);
+  assert.match(css, /\.stock-pill\s*\{/);
+  assert.match(css, /\.stock-pill\.low\s*\{/);
+  assert.match(css, /\.stock-pill\.exhausted\s*\{/);
+  assert.match(css, /\.stock-pill\.order-max\s*\{/);
+});
+
+test('RF-002.28, RF-002.29, RNF-002.1: defines Cash Stock del día warning/danger row indicators and wrapping order actions', () => {
+  const css = readCss();
+  assert.match(css, /\.stock-row-low\s*\{/);
+  assert.match(css, /\.stock-row-exhausted\s*\{/);
+  assert.match(css, /\.order-actions\s*\{[^}]*flex-wrap:\s*wrap/);
+});

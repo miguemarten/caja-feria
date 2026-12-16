@@ -113,3 +113,44 @@ test('RF-001.21, RF-001.22: escapes state/backup interpolations in innerHTML and
     'Todo dayLabel() en plantillas HTML debe ir envuelto en esc()',
   );
 });
+
+// --- Spec 002 T5: Integración en index.html ---
+
+test('RF-002.1, RF-002.2, RF-002.3, RF-002.4, RF-002.5, RF-002.6, RF-002.7, RF-002.8, RF-002.9, RF-002.10, RF-002.11: wires payment editing in Pedidos and Venta registrada with integrated sheet', () => {
+  const html = readHtml();
+  for (const symbol of [
+    'applySalePaymentChange',
+    'createPaymentEditSheet',
+    'selectPaymentEditMethod',
+    'resolvePaymentEditReturn',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  assert.match(html, /data-a="edit-payment"/);
+  assert.match(html, /data-a="pe-method"/);
+  assert.match(html, /data-a="pe-save"/);
+  assert.match(html, /case\s*'edit-payment'\s*:/);
+  assert.match(html, /class="order-actions"/);
+  assert.match(html, /actions\s*&&\s*!s\.voided[\s\S]*data-a="edit-payment"/);
+  assert.match(html, /case\s*'sale-success'\s*:[\s\S]*data-a="edit-payment"/);
+  assert.match(html, /case\s*'edit-payment'\s*:[\s\S]*data-a="cancel-sheet"/);
+});
+
+test('RF-002.13, RF-002.14, RF-002.15, RF-002.16, RF-002.17: wires configurable lowStockThreshold in Ajustes with raw numeric input', () => {
+  const html = readHtml();
+  for (const symbol of ['DEFAULT_LOW_STOCK_THRESHOLD', 'parseLowStockThresholdInput']) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  assert.match(html, /id="low-stock-threshold"[^>]*data-raw-num="1"/);
+  assert.match(html, /data-a="save-low-stock"/);
+});
+
+test('RF-002.18, RF-002.19, RF-002.20, RF-002.21, RF-002.22, RF-002.23, RF-002.24, RF-002.25, RF-002.26, RF-002.27, RF-002.28, RF-002.29, RNF-002.1: wires product, combo and Caja stock alerts with high-contrast classes and pills', () => {
+  const html = readHtml();
+  for (const symbol of ['getProductTileStockAlert', 'getComboTileStockAlert', 'getCashDayStockAlert']) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  for (const cls of ['stock-low', 'stock-exhausted', 'stock-order-max', 'stock-pill', 'stock-row-low', 'stock-row-exhausted']) {
+    assert.ok(html.includes(cls), `Falta usar clase visual ${cls} en index.html`);
+  }
+});

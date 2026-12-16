@@ -25,9 +25,12 @@
 import { icon } from './src/icons.mjs';
 import {
   THEMES,
+  DEFAULT_LOW_STOCK_THRESHOLD,
   headerTitle,
   normalizeEventName,
   normalizeTheme,
+  normalizeStoredLowStockThreshold,
+  parseLowStockThresholdInput,
   formatLastBackup,
   validateBackupPayload,
   migrateState,
@@ -41,6 +44,10 @@ import {
   recalculateCheckout,
   selectQuickCash,
   inputManualCash,
+  applySalePaymentChange,
+  getProductTileStockAlert,
+  getComboTileStockAlert,
+  getCashDayStockAlert,
 } from './src/pos-domain.mjs';
 import {
   parseOpeningCashInput,
@@ -56,6 +63,9 @@ import {
   applyUnifiedCartAction,
   openNestedConfirm,
   cancelSheet,
+  createPaymentEditSheet,
+  selectPaymentEditMethod,
+  resolvePaymentEditReturn,
 } from './src/pos-sheets.mjs';
 
 // ====== Constantes y estado ======
@@ -263,25 +273,58 @@ function viewSell() {
     return `<div class="card empty-card"><div class="empty-icon">${icon('emptyDay')}</div><p>No hay un día de ventas abierto.</p><button type="button" class="btn primary block" data-a="open-day">Abrir día de ventas</button></div>`;
   }
   const sold = soldUnits(state.currentDay), inCart = cartUnits();
+  const threshold = normalizeStoredLowStockThreshold(state.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD);
+  const dayRemainingByProduct = Object.create(null);
+  for (const p of state.products) {
+    dayRemainingByProduct[p.id] = remaining(p.id, sold);
+  }
   const qtyIn = (t, id) => cart.find(c => c.type === t && c.refId === id)?.qty || 0;
   const tile = (t, it) => {
-    let stockTxt = '';
-    const r = t === 'product' ? remaining(it.id, sold) : null;
-    if (t === 'product') {
-      if (r !== null) {
-        const left = r - (inCart[it.id] || 0);
-        stockTxt = `Quedan ${Math.max(0, left)}`;
-      }
-    } else {
-      stockTxt = it.items.map(x => `${x.qty}× ${productById(x.productId)?.name || '?'}`).join(' + ');
-    }
     const q = qtyIn(t, it.id);
+    const r = t === 'product' ? dayRemainingByProduct[it.id] : null;
+    const alert = t === 'product'
+      ? getProductTileStockAlert({
+        dayRemaining: r,
+        inCartUnits: inCart[it.id] || 0,
+        cartQty: q,
+        threshold,
+      })
+      : getComboTileStockAlert({
+        items: it.items,
+        dayRemainingByProduct,
+        inCartUnitsByProduct: inCart,
+        cartQty: q,
+        threshold,
+      });
+    let stockHtml = '&nbsp;';
+    if (t === 'product') {
+      if (alert.level === 'exhausted') stockHtml = `<span class="stock-pill exhausted">${esc(alert.badgeText)}</span>`;
+      else if (alert.level === 'in-order-max') stockHtml = `<span class="stock-pill order-max">${esc(alert.badgeText)}</span>`;
+      else if (alert.level === 'low') stockHtml = `<span class="stock-pill low">${esc(alert.badgeText)}</span>`;
+      else if (alert.level === 'normal') stockHtml = esc(alert.neutralText);
+    } else {
+      const comp = it.items.map(x => `${x.qty}× ${productById(x.productId)?.name || '?'}`).join(' + ');
+      if (alert.level === 'exhausted' || alert.level === 'in-order-max' || alert.level === 'low') {
+        const pillCls = alert.level === 'exhausted' ? 'exhausted' : alert.level === 'low' ? 'low' : 'order-max';
+        stockHtml = `<span class="stock-pill ${pillCls}">${esc(alert.badgeText)}</span>${comp ? `<br>${esc(comp)}` : ''}`;
+      } else {
+        stockHtml = esc(comp) || '&nbsp;';
+      }
+    }
     const ts = getTileState({ type: t, item: it, cartQty: q, remainingStock: r, canAddMore: canAdd(t, it.id) === true });
-    return `<div class="tile ${t === 'combo' ? 'combo' : ''} ${ts.active ? 'selected' : ''} ${ts.outOfStock ? 'out' : ''} ${!it.price ? 'noprice' : ''}">
+    const alertCls = alert.level === 'exhausted'
+      ? 'stock-exhausted'
+      : alert.level === 'low'
+        ? 'stock-low'
+        : alert.level === 'in-order-max'
+          ? 'stock-order-max'
+          : '';
+    const outCls = ts.outOfStock && alert.level !== 'exhausted' ? 'out' : '';
+    return `<div class="tile ${t === 'combo' ? 'combo' : ''} ${ts.active ? 'selected' : ''} ${outCls} ${alertCls} ${!it.price ? 'noprice' : ''}">
       <button type="button" class="tile-main" data-a="add" data-t="${esc(t)}" data-id="${esc(it.id)}">
         <div class="tile-top"><span class="t-name">${esc(it.name)}</span>${ts.active ? `<span class="badge">${esc(ts.qty)}</span>` : ''}</div>
         <span class="t-price">${it.price ? fmt(it.price) : 'Sin precio'}</span>
-        <span class="t-stock">${esc(stockTxt) || '&nbsp;'}</span>
+        <span class="t-stock">${stockHtml}</span>
       </button>
       ${ts.canDecrement ? `<button type="button" class="tile-minus" aria-label="Restar ${esc(it.name)}" data-a="tile-dec" data-t="${esc(t)}" data-id="${esc(it.id)}">${icon('minus', 'ic-svg')}</button>` : ''}
     </div>`;
@@ -424,7 +467,7 @@ function saleCard(s, actions = true) {
     <div class="order-meta small muted"><span>${timeStr(s.ts)} · ${fmt(s.total)}${s.note ? ' · ' + esc(s.note) : ''}</span>${isPending ? `<span class="order-elapsed">${esc(formatElapsedMinutes(s.ts))}</span>` : ''}</div>
     <div style="margin-top:6px"><span class="tag ${esc(sm)}">${esc(METHODS[sm])}</span>${s.discount ? `<span class="tag">Desc. ${fmt(s.discount)}</span>` : ''}${s.voided ? `<span class="tag void">Anulada${s.voidReason ? ': ' + esc(s.voidReason) : ''}</span>` : s.status === 'delivered' ? '<span class="tag">Entregado</span>' : ''}</div>
     </div></div>
-    ${actions && !s.voided ? `<div class="row" style="margin-top:10px">${s.status === 'pending' ? `<button type="button" class="btn green sm" style="flex:1" data-a="deliver" data-id="${esc(s.id)}">${icon('check', 'ic-svg')} Entregado</button>` : `<button type="button" class="btn ghost sm" style="flex:1" data-a="undeliver" data-id="${esc(s.id)}">${icon('undo', 'ic-svg')} Volver a pendiente</button>`}<button type="button" class="btn danger sm" data-a="void" data-id="${esc(s.id)}">Anular</button></div>` : ''}</div>`;
+    ${actions && !s.voided ? `<div class="order-actions">${s.status === 'pending' ? `<button type="button" class="btn green sm" data-a="deliver" data-id="${esc(s.id)}">${icon('check', 'ic-svg')} Entregado</button>` : `<button type="button" class="btn ghost sm" data-a="undeliver" data-id="${esc(s.id)}">${icon('undo', 'ic-svg')} Volver a pendiente</button>`}<button type="button" class="btn ghost sm" data-a="edit-payment" data-id="${esc(s.id)}">${icon('edit', 'ic-svg')} Cambiar pago</button><button type="button" class="btn danger sm" data-a="void" data-id="${esc(s.id)}">Anular</button></div>` : ''}</div>`;
 }
 function viewOrders() {
   if (!curDay()) return `<div class="card empty">Abre un día de ventas para ver los pedidos.</div>`;
@@ -461,10 +504,16 @@ function viewCash() {
   const s = summarize([state.currentDay]);
   const sold = soldUnits(state.currentDay);
   const activeStockProducts = visibleStockProducts(state.products);
+  const threshold = normalizeStoredLowStockThreshold(state.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD);
   const stockRows = activeStockProducts.map(p => {
     const start = day.stock?.[p.id]; const tracked = start !== null && start !== undefined && start !== '';
-    return `<div class="line"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${tracked ? `Inicial ${esc(start)} · Vendidas ${esc(sold[p.id] || 0)}` : `Sin control · Vendidas ${esc(sold[p.id] || 0)}`}</div></div>
-      ${tracked ? `<b class="tabular" style="font-size:20px;${start - (sold[p.id] || 0) <= 0 ? 'color:var(--danger)' : ''}">${esc(start - (sold[p.id] || 0))}</b>` : ''}
+    const rem = tracked ? start - (sold[p.id] || 0) : null;
+    const alert = getCashDayStockAlert(rem, threshold);
+    const rowCls = alert.level === 'exhausted' ? 'stock-row-exhausted' : alert.level === 'low' ? 'stock-row-low' : '';
+    const pillCls = alert.level === 'exhausted' ? 'exhausted' : alert.level === 'low' ? 'low' : '';
+    return `<div class="line ${rowCls}"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${tracked ? `Inicial ${esc(start)} · Vendidas ${esc(sold[p.id] || 0)}` : `Sin control · Vendidas ${esc(sold[p.id] || 0)}`}</div></div>
+      ${alert.badgeText ? `<span class="stock-pill ${pillCls}">${esc(alert.badgeText)}</span>` : ''}
+      ${tracked ? `<b class="tabular" style="font-size:20px;${rem <= 0 ? 'color:var(--danger)' : alert.level === 'low' ? 'color:var(--amber)' : ''}">${esc(rem)}</b>` : ''}
       <button type="button" class="btn sm ghost" aria-label="Agregar stock a ${esc(p.name)}" data-a="stock-add" data-id="${esc(p.id)}">${icon('plus', 'ic-svg')}</button><button type="button" class="btn sm ghost" data-a="stock-set" data-id="${esc(p.id)}">Ajustar</button></div>`;
   }).join('');
 
@@ -551,6 +600,11 @@ function viewSettings() {
       <div class="theme-grid">
         ${THEMES.map(th => `<button type="button" class="theme-swatch ${activeTheme === th ? 'on' : ''}" data-a="set-theme" data-theme="${th}"><span class="theme-dot" style="background:${THEME_META[th]}"></span>${esc(th)}</button>`).join('')}
       </div>
+      <label class="f" for="low-stock-threshold">Alerta de pocas unidades (0 desactiva, máx. 999)</label>
+      <div class="row">
+        <input id="low-stock-threshold" data-raw-num="1" inputmode="numeric" value="${esc(normalizeStoredLowStockThreshold(state.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD))}" placeholder="5">
+        <button type="button" class="btn primary sm" data-a="save-low-stock">Guardar</button>
+      </div>
     </div>
     <div class="row between"><h2>Productos</h2><button type="button" class="btn sm primary" data-a="edit-product">${icon('plus', 'ic-svg')} Producto</button></div>
     <div class="card">${state.products.map(p => `<div class="line"><div class="grow"><b>${esc(p.name)}</b> ${p.active ? '' : '<span class="tag">oculto</span>'}<div class="small muted">${p.price ? fmt(p.price) : 'Sin precio definido'}</div></div><button type="button" class="btn sm ghost" data-a="edit-product" data-id="${esc(p.id)}">${icon('edit', 'ic-svg')} Editar</button></div>`).join('') || '<div class="muted">Sin productos</div>'}</div>
@@ -587,8 +641,31 @@ function renderSheet() {
           <div class="kv"><span>Medio</span><b>${esc(METHODS[sm])}</b></div>
           ${sm === 'cash' ? `<div class="kv"><span>Recibido</span><b>${fmt(s.received)}</b></div><div class="kv"><span>Vuelto</span><b class="big pos" style="font-size:28px">${fmt(s.change)}</b></div>` : ''}
         </div>
+        <button type="button" class="btn ghost block" data-a="edit-payment" data-id="${esc(s.id)}" style="margin-bottom:8px">${icon('edit', 'ic-svg')} Cambiar medio de pago</button>
         <button type="button" class="btn primary block" data-a="close-sheet">Nueva venta</button>
       </div>`);
+      break;
+    }
+    case 'edit-payment': {
+      const p = sh.preview;
+      const next = p?.nextSale;
+      const nextMethod = safeMethod(sh.selectedMethod);
+      const isCashFromOther = nextMethod === 'cash' && sh.currentMethod !== 'cash';
+      openPanelHtml(`<div class="sheet-head"><h2>Cambiar medio · Pedido #${esc(sh.num)}</h2><button type="button" class="sheet-close" aria-label="Cerrar" data-a="cancel-sheet">${icon('close', 'ic-svg')}</button></div>
+        <div class="seg">${Object.entries(METHODS).map(([k, l]) => `<button type="button" class="${sh.selectedMethod === k ? 'on' : ''}" data-a="pe-method" data-k="${esc(k)}">${icon(METHOD_ICONS[k], 'ic-svg')} ${esc(l)}</button>`).join('')}</div>
+        <div class="card" style="margin-top:12px">
+          <div class="kv"><span>Medio actual</span><b>${esc(METHODS[safeMethod(sh.currentMethod)])}</b></div>
+          <div class="kv"><span>Nuevo medio</span><b>${esc(METHODS[nextMethod])}</b></div>
+          <div class="kv"><span>Total resultante</span><b class="tabular">${fmt(next?.total || 0)}</b></div>
+          ${nextMethod === 'courtesy' ? `<div class="kv"><span>Valor cortesía</span><b class="tabular">${fmt(next?.courtesyValue || 0)}</b></div>` : ''}
+          ${nextMethod === 'cash' && next ? `<div class="kv"><span>Recibido / vuelto</span><b class="tabular">${fmt(next.received)} / ${fmt(next.change)}</b></div>` : ''}
+        </div>
+        ${p?.clearsDiscountWarning ? `<div class="confirm-box">${icon('warning', 'ic-svg')}<span>Esta venta tenía un descuento de ${fmt(p.previousDiscount)} que pasará a $0 al registrarla como cortesía.</span></div>` : ''}
+        ${isCashFromOther ? `<p class="small muted">Al cambiar a Efectivo se registra pago exacto (vuelto $0).</p>` : ''}
+        <div class="row" style="margin-top:14px">
+          <button type="button" class="btn ghost" style="flex:1" data-a="cancel-sheet">Cancelar</button>
+          <button type="button" class="btn primary" style="flex:1" data-a="pe-save">Guardar cambio</button>
+        </div>`);
       break;
     }
     case 'open-day': {
@@ -1027,6 +1104,38 @@ const actions = {
     ui.sheet = createConfirmSheet('void-sale', { id: s.id, num: s.num, total: s.total });
     renderSheet();
   },
+  'edit-payment': el => {
+    const s = state.sales.find(x => x.id === el.dataset.id);
+    const prev = ui.sheet?.kind === 'sale-success' ? ui.sheet : null;
+    const nextSheet = createPaymentEditSheet(s, prev);
+    if (!nextSheet) return;
+    ui.sheet = nextSheet;
+    renderSheet();
+  },
+  'pe-method': el => {
+    if (ui.sheet?.kind !== 'edit-payment') return;
+    const s = state.sales.find(x => x.id === ui.sheet.saleId);
+    if (!s) return;
+    ui.sheet = selectPaymentEditMethod(ui.sheet, s, el.dataset.k);
+    renderSheet();
+  },
+  'pe-save': () => {
+    const sh = ui.sheet;
+    if (!sh || sh.kind !== 'edit-payment') return;
+    const res = applySalePaymentChange(state.sales, sh.saleId, sh.selectedMethod);
+    if (!res.ok) return toast(res.error);
+    state.sales = res.sales;
+    save();
+    const next = resolvePaymentEditReturn(sh, res.sale);
+    if (next) {
+      ui.sheet = next;
+      renderSheet();
+    } else {
+      closeSheet();
+    }
+    render();
+    toast(`Medio de pago actualizado: ${METHODS[safeMethod(res.sale.method)]}`);
+  },
   'edit-opening': () => {
     const d = curDay(); if (!d) return;
     ui.sheet = createNumericSheet('opening-cash', { current: d.openingCash || 0 });
@@ -1089,6 +1198,13 @@ const actions = {
     const theme = normalizeTheme(el.dataset.theme);
     state.settings = { ...(state.settings || {}), theme };
     save(); render();
+  },
+  'save-low-stock': () => {
+    const threshold = parseLowStockThresholdInput($('#low-stock-threshold')?.value ?? '');
+    state.lowStockThreshold = threshold;
+    save();
+    render();
+    toast(threshold === 0 ? 'Alerta de pocas unidades desactivada' : `Alerta de pocas unidades en ${threshold}`);
   },
   'edit-product': el => {
     const p = el.dataset.id ? productById(el.dataset.id) : { id: '', name: '', price: 0, active: true };
