@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 2/7
+- Progreso: 4/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -35,7 +35,7 @@
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
 ## Fase 2 — Controlador de paneles y sistema visual
-- [ ] **T3** — Implementar controlador del panel deslizable de cambio de medio de pago y retorno contextual en `src/pos-sheets.mjs`
+- [x] **T3** — Implementar controlador del panel deslizable de cambio de medio de pago y retorno contextual en `src/pos-sheets.mjs`
   - Requisitos: RF-002.3, RF-002.4, RF-002.11
   - Dependencias: T1
   - Archivos: `src/pos-sheets.mjs`, `tests/pos-sheets.test.mjs`
@@ -43,7 +43,7 @@
   - Comando de comprobación: `node --test tests/pos-sheets.test.mjs`
   - Hecho cuando: `node --test tests/pos-sheets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **T4** (P) — Agregar estilos de alto contraste para chapas de stock bajo/agotado y botonera de pedidos en `styles.css`
+- [x] **T4** (P) — Agregar estilos de alto contraste para chapas de stock bajo/agotado y botonera de pedidos en `styles.css`
   - Requisitos: RF-002.18, RF-002.19, RF-002.20, RF-002.24, RF-002.26, RF-002.28, RF-002.29, RNF-002.1
   - Dependencias: T1
   - Archivos: `styles.css`, `tests/styles.test.mjs`

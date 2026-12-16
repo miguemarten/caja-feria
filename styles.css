@@ -219,6 +219,7 @@ h3 {
 /* Tarjetas de venta con cuerpo táctil principal y botón independiente de resta (-) */
 .tile {
   position: relative;
+  min-width: 0;
   background: var(--card);
   border: 1.5px solid var(--line);
   border-radius: 18px;
@@ -339,6 +340,93 @@ h3 {
 .tile.out .tile-minus {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Estados visuales de stock bajo, tope en pedido y agotado en Vender (RF-002.18..RF-002.27, RNF-002.1) */
+.tile.stock-low {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.tile.stock-low.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tile.stock-exhausted {
+  border-color: var(--danger);
+  background: #fef2f2;
+}
+
+.tile.stock-exhausted .tile-main {
+  opacity: 1;
+}
+
+.tile.stock-exhausted .t-name,
+.tile.stock-exhausted .t-price {
+  color: #7f1d1d;
+}
+
+.tile.stock-order-max .tile-main {
+  opacity: 0.72;
+}
+
+.stock-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  letter-spacing: 0.1px;
+}
+
+.stock-pill.low {
+  background: var(--amber-soft);
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.stock-pill.exhausted {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: #991b1b;
+}
+
+.stock-pill.order-max {
+  background: #eceae5;
+  color: var(--ink);
+  border-color: #d4d4d8;
+}
+
+.stock-row-low {
+  background: #fffbeb;
+  border-left: 4px solid #d97706;
+  padding-left: 10px;
+  padding-right: 6px;
+  border-radius: 10px;
+}
+
+.stock-row-exhausted {
+  background: #fef2f2;
+  border-left: 4px solid var(--danger);
+  padding-left: 10px;
+  padding-right: 6px;
+  border-radius: 10px;
+}
+
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.order-actions .btn {
+  flex: 1 1 auto;
 }
 
 /* Botones táctiles >= 44 x 44 px */
