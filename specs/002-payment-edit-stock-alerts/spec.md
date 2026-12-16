@@ -1,6 +1,6 @@
 # Spec 002 — Cambio de medio de pago y alertas visuales de stock
 
-- Estado: en implementación
+- Estado: implementada
 - Creada: 2026-12-16 · Actualizada: 2026-12-16
 - Hito: 1
 - Rama: `feat/002-payment-edit-stock-alerts`
@@ -122,3 +122,4 @@
 | 2026-12-16 | Versión inicial (`borrador`) | Solicitud de ajuste de medio de pago post-venta y alertas visuales de stock bajo y agotado |
 | 2026-12-16 | Clarificación (`clarificada`) | Incorporados hallazgos de `revisor-sdd` (#1..#5) y 4 resoluciones confirmadas por el usuario |
 | 2026-12-16 | Aprobación (`aprobada`) | Spec 002 aprobada por el usuario para pasar a planificación |
+| 2026-12-16 | Verificación final (`implementada`) | Suite (78/78), sintaxis PWA, trazabilidad (30/30), WebKit 390×844 y auditoría revisor-sdd (convergencia + seguridad) aprobadas |

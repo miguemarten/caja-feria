@@ -1,7 +1,7 @@
 # Tareas 002 — Cambio de medio de pago y alertas visuales de stock
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 6/7
+- Progreso: 7/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -69,7 +69,7 @@
   - Hecho cuando: `node --test tests/sw-assets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y `docs/ARQUITECTURA.md` refleja `lowStockThreshold` y `caja-feria-v4`.
 
 ## Fase 4 — Verificación
-- [ ] **T7** — Verificar la funcionalidad completa (`/verificar 002`)
+- [x] **T7** — Verificar la funcionalidad completa (`/verificar 002`)
   - Requisitos: todos (`RF-002.1`..`RF-002.29`, `RNF-002.1`..`RNF-002.3`)
   - Dependencias: T1..T6
   - Archivos: ninguno (solo lectura/ejecución; hallazgos se registran abajo)
