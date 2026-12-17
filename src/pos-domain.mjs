@@ -9,6 +9,14 @@ export const THEMES = Object.freeze(['carmín', 'esmeralda', 'azul', 'grafito'])
 export const PAYMENT_METHODS = Object.freeze(['cash', 'transfer', 'card', 'courtesy']);
 export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
 export const MAX_LOW_STOCK_THRESHOLD = 999;
+export const MAX_POINT_SUBTYPES = 8;
+export const MAX_POINT_SUBTYPE_NAME_LENGTH = 30;
+export const MAX_POINT_FIXED_FEE = 999999;
+export const DEFAULT_POINT_SUBTYPES = Object.freeze([
+  Object.freeze({ id: 'debit', name: 'Débito', ratePct: 0, fixedFee: 0, plusVat: false }),
+  Object.freeze({ id: 'credit', name: 'Crédito', ratePct: 0, fixedFee: 0, plusVat: false }),
+  Object.freeze({ id: 'prepaid', name: 'Prepago / QR', ratePct: 0, fixedFee: 0, plusVat: false }),
+]);
 
 const MAX_EVENT_NAME_LENGTH = 40;
 const MINUTE_MS = 60_000;
@@ -139,6 +147,7 @@ export function createInitialState(uidFn = defaultUid) {
     expenses: [],
     lastBackup: null,
     lowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD,
+    pointSubtypes: createDefaultPointSubtypes(),
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -176,6 +185,11 @@ export function migrateState(raw, seedFactory = createInitialState) {
       if (isPlainObject(cleanDay.stock)) {
         cleanDay.stock = sanitizeRecord(cleanDay.stock);
       }
+      if (Object.hasOwn(cleanDay, 'pointSummary')) {
+        const safeSummary = sanitizeStoredPointSummary(cleanDay.pointSummary);
+        if (safeSummary) cleanDay.pointSummary = safeSummary;
+        else delete cleanDay.pointSummary;
+      }
       days[key] = cleanDay;
     }
   }
@@ -200,6 +214,7 @@ export function migrateState(raw, seedFactory = createInitialState) {
     expenses,
     lastBackup: typeof src.lastBackup === 'number' && Number.isFinite(src.lastBackup) ? src.lastBackup : null,
     lowStockThreshold: normalizeStoredLowStockThreshold(src.lowStockThreshold),
+    pointSubtypes: normalizeStoredPointSubtypes(src.pointSubtypes),
     settings: {
       eventName: hasEventName ? normalizeEventName(rawSettings.eventName) : DEFAULT_SETTINGS.eventName,
       theme: normalizeTheme(rawSettings.theme),
@@ -978,4 +993,334 @@ export function applySaleModification(sales, saleId, changes = {}) {
   }
   const nextSales = list.map((s, i) => (i === idx ? preview.nextSale : s));
   return { ok: true, sale: preview.nextSale, sales: nextSales };
+}
+
+/**
+ * Devuelve una copia fresca de los tres subtipos iniciales de Point Smart 2.
+ * @returns {Array<{ id: string, name: string, ratePct: number, fixedFee: number, plusVat: boolean }>}
+ */
+export function createDefaultPointSubtypes() {
+  return DEFAULT_POINT_SUBTYPES.map(s => ({ ...s }));
+}
+
+function parseSubtypeRatePct(raw) {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw < 0 || raw > 100) return null;
+    const str = String(raw);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(str)) return null;
+    return Number(str);
+  }
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return null;
+    const num = Number(normalized);
+    if (!Number.isFinite(num) || num < 0 || num > 100) return null;
+    return num;
+  }
+  return null;
+}
+
+function parseSubtypeFixedFee(raw) {
+  if (raw === '' || raw === null || raw === undefined) return 0;
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_POINT_FIXED_FEE) return null;
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return 0;
+    if (!/^\d+$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    if (!Number.isSafeInteger(num) || num < 0 || num > MAX_POINT_FIXED_FEE) return null;
+    return num;
+  }
+  return null;
+}
+
+/**
+ * Valida la lista de subtipos Point Smart 2 ingresada en Ajustes (1..8 subtipos únicos y tasas válidas).
+ * @param {unknown} rawList
+ * @param {() => string} [uidFn]
+ * @returns {{ ok: true, subtypes: Array<{ id: string, name: string, ratePct: number, fixedFee: number, plusVat: boolean }> } | { ok: false, error: string }}
+ */
+export function validatePointSubtypesInput(rawList, uidFn = defaultUid) {
+  if (!Array.isArray(rawList) || rawList.length < 1 || rawList.length > MAX_POINT_SUBTYPES) {
+    return { ok: false, error: `Debes configurar entre 1 y ${MAX_POINT_SUBTYPES} tipos de tarjeta.` };
+  }
+  const seenNames = new Set();
+  const subtypes = [];
+  for (const raw of rawList) {
+    if (!isPlainObject(raw)) {
+      return { ok: false, error: 'Formato de tipo de tarjeta inválido.' };
+    }
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!name || name.length > MAX_POINT_SUBTYPE_NAME_LENGTH) {
+      return { ok: false, error: `Cada tipo debe tener un nombre de 1 a ${MAX_POINT_SUBTYPE_NAME_LENGTH} caracteres.` };
+    }
+    const key = name.toLocaleLowerCase('es-CL');
+    if (seenNames.has(key)) {
+      return { ok: false, error: `El nombre "${name}" está repetido.` };
+    }
+    seenNames.add(key);
+
+    const ratePct = parseSubtypeRatePct(raw.ratePct);
+    if (ratePct === null) {
+      return { ok: false, error: `Porcentaje inválido en "${name}" (usa 0 a 100 con hasta 2 decimales).` };
+    }
+    const fixedFee = parseSubtypeFixedFee(raw.fixedFee);
+    if (fixedFee === null) {
+      return { ok: false, error: `Costo fijo inválido en "${name}" (entero entre $0 y $999.999).` };
+    }
+    const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : uidFn();
+    subtypes.push({
+      id,
+      name,
+      ratePct,
+      fixedFee,
+      plusVat: Boolean(raw.plusVat),
+    });
+  }
+  return { ok: true, subtypes };
+}
+
+/**
+ * Normaliza subtipos desde respaldo o estado almacenado; ante lista ausente o inválida vuelve a los 3 por defecto.
+ * @param {unknown} raw
+ * @returns {Array<{ id: string, name: string, ratePct: number, fixedFee: number, plusVat: boolean }>}
+ */
+export function normalizeStoredPointSubtypes(raw) {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_POINT_SUBTYPES) {
+    return createDefaultPointSubtypes();
+  }
+  let seq = 0;
+  const check = validatePointSubtypesInput(raw, () => `pt-${++seq}`);
+  return check.ok ? check.subtypes : createDefaultPointSubtypes();
+}
+
+/**
+ * Calcula la comisión entera CLP de un subtipo Point Smart 2 considerando % + costo fijo por venta + IVA 19% opcional.
+ * @param {{ amount?: number, txCount?: number, ratePct?: number, fixedFee?: number, plusVat?: boolean }} [params]
+ * @returns {number}
+ */
+export function calculatePointSubtypeFee({
+  amount = 0,
+  txCount = 0,
+  ratePct = 0,
+  fixedFee = 0,
+  plusVat = false,
+} = {}) {
+  const cleanAmount = roundClp(amount);
+  if (cleanAmount <= 0) return 0;
+  const cleanRate = Number.isFinite(Number(ratePct)) ? Math.max(0, Math.min(100, Number(ratePct))) : 0;
+  const cleanFixed = Math.min(MAX_POINT_FIXED_FEE, roundClp(fixedFee));
+  const cleanTx = roundClp(txCount);
+  const rawFee = (cleanAmount * (cleanRate / 100)) + (cleanFixed * cleanTx);
+  return Math.max(0, Math.round(rawFee * (plusVat ? 1.19 : 1)));
+}
+
+/**
+ * Sanitiza la instantánea histórica de Point Smart 2 guardada en un día cerrado.
+ * @param {unknown} raw
+ * @returns {object | null}
+ */
+export function sanitizeStoredPointSummary(raw) {
+  if (!isPlainObject(raw) || !Array.isArray(raw.lines)) return null;
+  const lines = [];
+  for (const item of raw.lines) {
+    if (!isPlainObject(item)) continue;
+    const clean = sanitizeRecord(item);
+    const name = typeof clean.name === 'string' ? clean.name.trim().slice(0, MAX_POINT_SUBTYPE_NAME_LENGTH) : '';
+    if (!name) continue;
+    const amount = roundClp(clean.amount);
+    const txCount = roundClp(clean.txCount);
+    const ratePct = parseSubtypeRatePct(clean.ratePct) ?? 0;
+    const fixedFee = parseSubtypeFixedFee(clean.fixedFee) ?? 0;
+    const plusVat = Boolean(clean.plusVat);
+    const fee = typeof clean.fee === 'number' && Number.isFinite(clean.fee) && clean.fee >= 0
+      ? Math.round(clean.fee)
+      : calculatePointSubtypeFee({ amount, txCount, ratePct, fixedFee, plusVat });
+    lines.push({
+      subtypeId: typeof clean.subtypeId === 'string' && clean.subtypeId.trim() ? clean.subtypeId.trim() : name.toLocaleLowerCase('es-CL'),
+      name,
+      ratePct,
+      fixedFee,
+      plusVat,
+      amount,
+      txCount,
+      fee,
+    });
+  }
+  const declaredTotal = roundClp(raw.declaredTotal);
+  const totalFee = roundClp(raw.totalFee);
+  const netPayout = Number.isFinite(Number(raw.netPayout)) ? Math.round(Number(raw.netPayout)) : declaredTotal - totalFee;
+  return {
+    declaredTotal,
+    totalFee,
+    netPayout,
+    appCardTotalAtClose: roundClp(raw.appCardTotalAtClose),
+    lines,
+  };
+}
+
+/**
+ * Prepara las filas de Point Smart 2 en Arqueo y cierre aplicando tasas vigentes a subtipos activos
+ * y conservando líneas históricas con monto > $0 cuyos subtipos fueron eliminados en Ajustes.
+ * @param {Array<object>} configuredSubtypes
+ * @param {object | null} [previousPointSummary]
+ * @returns {Array<object>}
+ */
+export function buildCloseDayPointRows(configuredSubtypes, previousPointSummary = null) {
+  const activeSubtypes = normalizeStoredPointSubtypes(configuredSubtypes);
+  const prevSummary = sanitizeStoredPointSummary(previousPointSummary);
+  const prevLines = prevSummary ? prevSummary.lines : [];
+  const usedPrevIndexes = new Set();
+
+  const rows = activeSubtypes.map(sub => {
+    let idx = prevLines.findIndex((l, i) => !usedPrevIndexes.has(i) && l.subtypeId === sub.id);
+    if (idx === -1) {
+      const subNameKey = sub.name.toLocaleLowerCase('es-CL');
+      idx = prevLines.findIndex((l, i) => !usedPrevIndexes.has(i) && l.name.toLocaleLowerCase('es-CL') === subNameKey);
+    }
+    const prev = idx !== -1 ? prevLines[idx] : null;
+    if (idx !== -1) usedPrevIndexes.add(idx);
+    return {
+      subtypeId: sub.id,
+      name: sub.name,
+      ratePct: sub.ratePct,
+      fixedFee: sub.fixedFee,
+      plusVat: sub.plusVat,
+      amountRaw: prev && prev.amount > 0 ? String(prev.amount) : '',
+      txCountRaw: prev && prev.txCount > 0 ? String(prev.txCount) : '',
+      historical: false,
+    };
+  });
+
+  // Las líneas históricas eliminadas solo se mantienen visibles al reabrir si tenían monto declarado > $0.
+  prevLines.forEach((prev, i) => {
+    if (usedPrevIndexes.has(i) || prev.amount <= 0) return;
+    rows.push({
+      subtypeId: prev.subtypeId,
+      name: prev.name,
+      ratePct: prev.ratePct,
+      fixedFee: prev.fixedFee,
+      plusVat: prev.plusVat,
+      amountRaw: String(prev.amount),
+      txCountRaw: prev.txCount > 0 ? String(prev.txCount) : '',
+      historical: true,
+    });
+  });
+
+  return rows;
+}
+
+const parseRawDigitsInt = raw => {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  if (!digits) return 0;
+  const num = Number(digits.slice(0, 15));
+  return Number.isSafeInteger(num) ? num : Number.MAX_SAFE_INTEGER;
+};
+
+/**
+ * Evalúa las filas ingresadas en Point Smart 2 al cierre: valida N° de ventas con costo fijo,
+ * calcula comisiones enteras, detecta descuadre informativo vs Tarjeta MP y genera instantánea.
+ * @param {Array<object>} [rows]
+ * @param {number} [appCardTotal]
+ */
+export function evaluatePointSummaryDraft(rows = [], appCardTotal = 0) {
+  const list = Array.isArray(rows) ? rows : [];
+  const evaluatedRows = [];
+  const snapshotLines = [];
+  let declaredTotal = 0;
+  let totalFee = 0;
+
+  for (const row of list) {
+    if (!row || typeof row !== 'object') continue;
+    const amount = parseRawDigitsInt(row.amountRaw ?? row.amount);
+    const fixedFee = Math.min(MAX_POINT_FIXED_FEE, roundClp(row.fixedFee));
+    const txCount = fixedFee > 0 ? parseRawDigitsInt(row.txCountRaw ?? row.txCount) : 0;
+
+    if (fixedFee > 0 && amount > 0 && txCount < 1) {
+      return {
+        ok: false,
+        error: `Ingresa la cantidad de ventas para ${row.name} (tiene costo fijo por transacción).`,
+        missingTxSubtypeName: String(row.name ?? ''),
+      };
+    }
+
+    const ratePct = Number.isFinite(Number(row.ratePct)) ? Math.max(0, Math.min(100, Number(row.ratePct))) : 0;
+    const plusVat = Boolean(row.plusVat);
+    const fee = calculatePointSubtypeFee({ amount, txCount, ratePct, fixedFee, plusVat });
+
+    declaredTotal += amount;
+    totalFee += fee;
+
+    evaluatedRows.push({
+      ...row,
+      amount,
+      txCount,
+      fee,
+    });
+    snapshotLines.push({
+      subtypeId: String(row.subtypeId ?? ''),
+      name: String(row.name ?? ''),
+      ratePct,
+      fixedFee,
+      plusVat,
+      amount,
+      txCount,
+      fee,
+    });
+  }
+
+  const netPayout = declaredTotal - totalFee;
+  const cleanAppCard = roundClp(appCardTotal);
+  const hasCardMismatch = declaredTotal > 0 && declaredTotal !== cleanAppCard;
+  const cardDiff = declaredTotal - cleanAppCard;
+
+  return {
+    ok: true,
+    declaredTotal,
+    totalFee,
+    netPayout,
+    cardDiff,
+    hasCardMismatch,
+    rows: evaluatedRows,
+    snapshot: {
+      declaredTotal,
+      totalFee,
+      netPayout,
+      appCardTotalAtClose: cleanAppCard,
+      lines: snapshotLines,
+    },
+  };
+}
+
+/**
+ * Suma los montos declarados, comisiones y abono neto de Point Smart 2 para un conjunto de días.
+ * Incluye instantáneas previas aunque el día esté reabierto temporalmente hasta confirmar un nuevo cierre.
+ * @param {Record<string, object> | null | undefined} daysMap
+ * @param {Array<string> | null} [dayKeys]
+ * @returns {{ pointDeclared: number, pointFee: number, pointNetPayout: number }}
+ */
+export function summarizePointForDays(daysMap, dayKeys = null) {
+  if (!isPlainObject(daysMap)) {
+    return { pointDeclared: 0, pointFee: 0, pointNetPayout: 0 };
+  }
+  const keys = Array.isArray(dayKeys)
+    ? dayKeys.filter(k => typeof k === 'string' && Object.hasOwn(daysMap, k))
+    : Object.keys(daysMap);
+
+  let pointDeclared = 0;
+  let pointFee = 0;
+  let pointNetPayout = 0;
+  for (const key of keys) {
+    const day = daysMap[key];
+    if (!day || !Object.hasOwn(day, 'pointSummary')) continue;
+    const summary = sanitizeStoredPointSummary(day.pointSummary);
+    if (!summary) continue;
+    pointDeclared += summary.declaredTotal;
+    pointFee += summary.totalFee;
+    pointNetPayout += summary.netPayout;
+  }
+  return { pointDeclared, pointFee, pointNetPayout };
 }

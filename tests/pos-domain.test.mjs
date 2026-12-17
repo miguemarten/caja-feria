@@ -36,6 +36,15 @@ import {
   applyDraftLineSwap,
   previewSaleModification,
   applySaleModification,
+  DEFAULT_POINT_SUBTYPES,
+  createDefaultPointSubtypes,
+  validatePointSubtypesInput,
+  normalizeStoredPointSubtypes,
+  calculatePointSubtypeFee,
+  sanitizeStoredPointSummary,
+  buildCloseDayPointRows,
+  evaluatePointSummaryDraft,
+  summarizePointForDays,
 } from '../src/pos-domain.mjs';
 
 test('RF-001.1: shows Feria Navideña when no previous event setting exists', () => {
@@ -1075,4 +1084,202 @@ test('RF-003.6, RF-003.13, RF-003.14: previews and applies line-only, payment-on
   assert.equal(legacyMod.linesChanged, false);
   assert.equal(legacyMod.paymentChanged, true);
   assert.equal(legacyMod.nextSale.received, 3000);
+});
+
+// --- Spec 003 T2: Subtipos Point Smart 2, comisiones, reapertura y ganancia real ---
+
+test('RF-003.17, RF-003.21: initializes and resets the 3 default Point Smart 2 subtypes and normalizes missing or invalid backup subtype lists without altering legacy days', () => {
+  assert.deepEqual(
+    DEFAULT_POINT_SUBTYPES.map(s => ({ id: s.id, name: s.name, ratePct: s.ratePct, fixedFee: s.fixedFee, plusVat: s.plusVat })),
+    [
+      { id: 'debit', name: 'Débito', ratePct: 0, fixedFee: 0, plusVat: false },
+      { id: 'credit', name: 'Crédito', ratePct: 0, fixedFee: 0, plusVat: false },
+      { id: 'prepaid', name: 'Prepago / QR', ratePct: 0, fixedFee: 0, plusVat: false },
+    ],
+  );
+
+  const initial = createInitialState(() => 'u-1');
+  assert.deepEqual(initial.pointSubtypes, createDefaultPointSubtypes());
+  assert.deepEqual(initial.settings, { eventName: 'Feria Navideña', theme: 'carmín' });
+
+  for (const invalid of [undefined, null, [], 'bad', [{ name: '' }], [{ id: 'a', name: 'Débito', ratePct: 105, fixedFee: 0, plusVat: false }]]) {
+    assert.deepEqual(normalizeStoredPointSubtypes(invalid), createDefaultPointSubtypes());
+  }
+
+  // Arreglo > 8 o con nombres duplicados cae a los 3 por defecto.
+  const tooMany = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, name: `Tipo ${i}`, ratePct: 1, fixedFee: 0, plusVat: false }));
+  assert.deepEqual(normalizeStoredPointSubtypes(tooMany), createDefaultPointSubtypes());
+
+  const duplicated = [
+    { id: 's1', name: 'Débito', ratePct: 1.5, fixedFee: 0, plusVat: false },
+    { id: 's2', name: 'débito', ratePct: 2.5, fixedFee: 0, plusVat: false },
+  ];
+  assert.deepEqual(normalizeStoredPointSubtypes(duplicated), createDefaultPointSubtypes());
+
+  // Migrar respaldo antiguo sin pointSubtypes ni pointSummary conserva days idéntico.
+  const legacyDays = { '2026-12-14': { date: '2026-12-14', openingCash: 10000, closed: true, countedCash: 25000 } };
+  const migrated = migrateState({ products: [], sales: [], days: legacyDays });
+  assert.deepEqual(migrated.pointSubtypes, createDefaultPointSubtypes());
+  assert.deepEqual(migrated.days, legacyDays);
+  assert.equal(Object.hasOwn(migrated.days['2026-12-14'], 'pointSummary'), false);
+});
+
+test('RF-003.18, RF-003.19: validates and normalizes 1..8 Point Smart 2 subtypes accepting comma/dot decimals and rejects empty, >30 chars, duplicate names, invalid rates or non-integer fixed fees', () => {
+  const valid = validatePointSubtypesInput(
+    [
+      { id: 'debit', name: '  Débito  ', ratePct: '1,49', fixedFee: '0', plusVat: true },
+      { id: '', name: 'Crédito', ratePct: '2.99', fixedFee: '999999', plusVat: false },
+      { id: 'qr', name: 'QR', ratePct: '0', fixedFee: '', plusVat: false },
+    ],
+    () => 'new-id',
+  );
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.subtypes, [
+    { id: 'debit', name: 'Débito', ratePct: 1.49, fixedFee: 0, plusVat: true },
+    { id: 'new-id', name: 'Crédito', ratePct: 2.99, fixedFee: 999999, plusVat: false },
+    { id: 'qr', name: 'QR', ratePct: 0, fixedFee: 0, plusVat: false },
+  ]);
+
+  assert.equal(validatePointSubtypesInput([]).ok, false);
+  const nine = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, name: `T${i}`, ratePct: '1', fixedFee: '0', plusVat: false }));
+  assert.equal(validatePointSubtypesInput(nine).ok, false);
+
+  const invalidCases = [
+    [{ id: 'a', name: '   ', ratePct: '1', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'X'.repeat(31), ratePct: '1', fixedFee: '0', plusVat: false }],
+    [
+      { id: 'a', name: 'Débito', ratePct: '1', fixedFee: '0', plusVat: false },
+      { id: 'b', name: '  débito ', ratePct: '2', fixedFee: '0', plusVat: false },
+    ],
+    [{ id: 'a', name: 'Débito', ratePct: '-1', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '100.01', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1,499', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: 'abc', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '-10', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '10.5', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '10,5', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '1000000', plusVat: false }],
+  ];
+  for (const list of invalidCases) {
+    assert.equal(validatePointSubtypesInput(list).ok, false);
+  }
+});
+
+test('RF-003.23, RNF-003.3: calculates integer CLP commission per subtype with percentage, per-transaction fixed fee and optional 19% VAT locally', () => {
+  // Monto 0 o vacío siempre da comisión $0 aunque haya costo fijo configurado y txCount.
+  assert.equal(calculatePointSubtypeFee({ amount: 0, txCount: 4, ratePct: 1.49, fixedFee: 50, plusVat: true }), 0);
+  assert.equal(calculatePointSubtypeFee({ amount: -100, txCount: 1, ratePct: 1.49, fixedFee: 50, plusVat: false }), 0);
+
+  // Solo porcentaje sin IVA: 10000 * 1.49% = 149.
+  assert.equal(calculatePointSubtypeFee({ amount: 10000, txCount: 0, ratePct: 1.49, fixedFee: 0, plusVat: false }), 149);
+  // Porcentaje + IVA 19%: round(10000 * 0.0149 * 1.19) = round(177.31) = 177.
+  assert.equal(calculatePointSubtypeFee({ amount: 10000, txCount: 0, ratePct: 1.49, fixedFee: 0, plusVat: true }), 177);
+  // Porcentaje + costo fijo por transacción sin IVA: round(25000 * 0.02 + 50 * 5) = 750.
+  assert.equal(calculatePointSubtypeFee({ amount: 25000, txCount: 5, ratePct: 2, fixedFee: 50, plusVat: false }), 750);
+  // Porcentaje + costo fijo por transacción + IVA 19%: round((25000 * 0.02 + 50 * 5) * 1.19) = round(892.5) = 893.
+  assert.equal(calculatePointSubtypeFee({ amount: 25000, txCount: 5, ratePct: 2, fixedFee: 50, plusVat: true }), 893);
+});
+
+test('RF-003.22, RF-003.24, RF-003.26, RF-003.27, RF-003.28: builds close-day Point rows, blocks missing txCount on fixed-fee subtypes, flags non-blocking card mismatch and allows empty $0 close', () => {
+  const subtypes = [
+    { id: 'debit', name: 'Débito', ratePct: 1.49, fixedFee: 0, plusVat: true },
+    { id: 'credit', name: 'Crédito', ratePct: 2.99, fixedFee: 50, plusVat: true },
+  ];
+  const rows = buildCloseDayPointRows(subtypes);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].amountRaw, '');
+  assert.equal(rows[1].txCountRaw, '');
+
+  // Cierre vacío o en $0 pasa sin bloquear aunque haya ventas Tarjeta MP en la app (RF-003.27).
+  const emptyEval = evaluatePointSummaryDraft(rows, 15000);
+  assert.equal(emptyEval.ok, true);
+  assert.equal(emptyEval.declaredTotal, 0);
+  assert.equal(emptyEval.totalFee, 0);
+  assert.equal(emptyEval.netPayout, 0);
+  assert.equal(emptyEval.hasCardMismatch, false);
+
+  // Subtipo con fixedFee > 0 y monto > 0 pero txCount vacío/0 bloquea (RF-003.24).
+  const missingTxRows = [
+    { ...rows[0], amountRaw: '10000' },
+    { ...rows[1], amountRaw: '20000', txCountRaw: '' },
+  ];
+  const missingTx = evaluatePointSummaryDraft(missingTxRows, 30000);
+  assert.equal(missingTx.ok, false);
+  assert.equal(missingTx.missingTxSubtypeName, 'Crédito');
+
+  // Con txCount válido y suma distinta a appCardTotal advierte descuadre sin bloquear (RF-003.26) y genera snapshot entero (RF-003.28).
+  const mismatchRows = [
+    { ...rows[0], amountRaw: '$10.000' },
+    { ...rows[1], amountRaw: '20000', txCountRaw: '3' },
+  ];
+  const mismatchEval = evaluatePointSummaryDraft(mismatchRows, 28000);
+  assert.equal(mismatchEval.ok, true);
+  assert.equal(mismatchEval.declaredTotal, 30000);
+  // debit: round(10000 * 0.0149 * 1.19) = 177; credit: round((20000 * 0.0299 + 150) * 1.19) = round(748 * 1.19) = round(890.12) = 890
+  assert.equal(mismatchEval.totalFee, 1067);
+  assert.equal(mismatchEval.netPayout, 30000 - 1067);
+  assert.equal(mismatchEval.hasCardMismatch, true);
+  assert.equal(mismatchEval.cardDiff, 2000);
+  assert.equal(mismatchEval.snapshot.totalFee, 1067);
+  assert.equal(mismatchEval.snapshot.lines.length, 2);
+});
+
+test('RF-003.20, RF-003.29, RF-003.30: preserves closed-day snapshots on rate edits, preloads current vs historical deleted subtype rates on reopen and summarizes Point fees across days', () => {
+  const closedSnapshot = {
+    declaredTotal: 30000,
+    totalFee: 1000,
+    netPayout: 29000,
+    appCardTotalAtClose: 30000,
+    lines: [
+      { subtypeId: 'debit', name: 'Débito', ratePct: 1.5, fixedFee: 0, plusVat: false, amount: 10000, txCount: 0, fee: 150 },
+      { subtypeId: 'legacy-qr', name: 'QR Antiguo', ratePct: 2.0, fixedFee: 0, plusVat: false, amount: 20000, txCount: 0, fee: 400 },
+      { subtypeId: 'legacy-zero', name: 'Prepago Viejo', ratePct: 1.0, fixedFee: 0, plusVat: false, amount: 0, txCount: 0, fee: 0 },
+    ],
+  };
+
+  // Migrar con nuevos subtipos en Ajustes conserva inalterada la instantánea del día cerrado.
+  const newSubtypes = [
+    { id: 'debit', name: 'Débito', ratePct: 2.5, fixedFee: 0, plusVat: true },
+    { id: 'credit', name: 'Crédito', ratePct: 3.0, fixedFee: 50, plusVat: true },
+  ];
+  const migrated = migrateState({
+    products: [],
+    sales: [],
+    pointSubtypes: newSubtypes,
+    days: {
+      '2026-12-16': { date: '2026-12-16', openingCash: 10000, closed: false, pointSummary: closedSnapshot },
+      '2026-12-17': { date: '2026-12-17', openingCash: 10000, closed: true },
+    },
+  });
+  assert.equal(migrated.days['2026-12-16'].pointSummary.totalFee, 1000);
+
+  // Al reabrir 2026-12-16: Débito usa nueva tasa de Ajustes (2.5% + IVA) con monto precargado 10000;
+  // QR Antiguo (eliminado con monto > 0) conserva su tasa histórica; Prepago Viejo (monto 0) no aparece.
+  const reopenedRows = buildCloseDayPointRows(newSubtypes, migrated.days['2026-12-16'].pointSummary);
+  assert.deepEqual(
+    reopenedRows.map(r => ({ subtypeId: r.subtypeId, name: r.name, ratePct: r.ratePct, plusVat: r.plusVat, amountRaw: r.amountRaw, historical: Boolean(r.historical) })),
+    [
+      { subtypeId: 'debit', name: 'Débito', ratePct: 2.5, plusVat: true, amountRaw: '10000', historical: false },
+      { subtypeId: 'credit', name: 'Crédito', ratePct: 3.0, plusVat: true, amountRaw: '', historical: false },
+      { subtypeId: 'legacy-qr', name: 'QR Antiguo', ratePct: 2.0, plusVat: false, amountRaw: '20000', historical: true },
+    ],
+  );
+
+  // Resumen por día y toda la feria conserva pointSummary de día reabierto temporalmente (closed: false) y $0 donde falta.
+  assert.deepEqual(summarizePointForDays(migrated.days, ['2026-12-16']), {
+    pointDeclared: 30000,
+    pointFee: 1000,
+    pointNetPayout: 29000,
+  });
+  assert.deepEqual(summarizePointForDays(migrated.days, ['2026-12-17']), {
+    pointDeclared: 0,
+    pointFee: 0,
+    pointNetPayout: 0,
+  });
+  assert.deepEqual(summarizePointForDays(migrated.days, null), {
+    pointDeclared: 30000,
+    pointFee: 1000,
+    pointNetPayout: 29000,
+  });
 });

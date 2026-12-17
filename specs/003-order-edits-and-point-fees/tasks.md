@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 1/7
+- Progreso: 2/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -26,7 +26,7 @@
   - Comando de comprobación: `node --test tests/pos-domain.test.mjs`
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y las pruebas de `Spec 001` y `Spec 002` siguen intactas en verde.
 
-- [ ] **T2** — Implementar dominio puro de subtipos Point Smart 2, cálculo de comisiones, reapertura y ganancia real en `src/pos-domain.mjs`
+- [x] **T2** — Implementar dominio puro de subtipos Point Smart 2, cálculo de comisiones, reapertura y ganancia real en `src/pos-domain.mjs`
   - Requisitos: RF-003.17, RF-003.18, RF-003.19, RF-003.20, RF-003.21, RF-003.22, RF-003.23, RF-003.24, RF-003.26, RF-003.27, RF-003.28, RF-003.29, RF-003.30, RNF-003.3
   - Dependencias: T1
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`
