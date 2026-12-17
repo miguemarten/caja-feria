@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 3/7
+- Progreso: 4/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -43,7 +43,7 @@
   - Comando de comprobación: `node --test tests/pos-sheets.test.mjs`
   - Hecho cuando: `node --test tests/pos-sheets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
-- [ ] **T4** (P) — Actualizar estilos de fila única compacta en `Pedidos` y controles de intercambio / Point Smart 2 en `styles.css`
+- [x] **T4** (P) — Actualizar estilos de fila única compacta en `Pedidos` y controles de intercambio / Point Smart 2 en `styles.css`
   - Requisitos: RF-003.1, RNF-003.2
   - Dependencias: T2
   - Archivos: `styles.css`, `tests/styles.test.mjs`

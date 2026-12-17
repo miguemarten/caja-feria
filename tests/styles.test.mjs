@@ -74,9 +74,25 @@ test('RF-002.18, RF-002.19, RF-002.20, RF-002.24, RF-002.26, RNF-002.1: defines 
   assert.match(css, /\.stock-pill\.order-max\s*\{/);
 });
 
-test('RF-002.28, RF-002.29, RNF-002.1: defines Cash Stock del día warning/danger row indicators and wrapping order actions', () => {
+test('RF-002.28, RF-002.29, RNF-002.1: defines Cash Stock del día warning/danger row indicators', () => {
   const css = readCss();
   assert.match(css, /\.stock-row-low\s*\{/);
   assert.match(css, /\.stock-row-exhausted\s*\{/);
-  assert.match(css, /\.order-actions\s*\{[^}]*flex-wrap:\s*wrap/);
+});
+
+// --- Spec 003 T4: Fila única compacta en Pedidos, intercambio y Point Smart 2 ---
+
+test('RF-003.1, RNF-003.2: defines single-row order actions with flexible deliver button, 44x44 icon buttons and swap/Point controls', () => {
+  const css = readCss();
+  assert.match(css, /\.order-actions\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(css, /\.order-actions\s+\.btn-deliver-main\s*\{[^}]*flex:\s*1\s+1\s+auto/);
+  assert.match(css, /\.order-actions\s+\.btn-deliver-main\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /\.order-actions\s+\.btn-icon-only\s*\{[^}]*flex:\s*0\s+0\s+44px/);
+  assert.match(css, /\.order-actions\s+\.btn-icon-only\s*\{[^}]*min-width:\s*44px/);
+  assert.match(css, /\.order-actions\s+\.btn-icon-only\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css, /\.order-actions\s+\.btn-icon-only\s*\{[^}]*padding:\s*0/);
+  assert.match(css, /\.swap-option\s*\{/);
+  assert.match(css, /\.swap-qty-row\s*\{/);
+  assert.match(css, /\.point-row\s*\{/);
+  assert.match(css, /\.point-summary\s*\{/);
 });

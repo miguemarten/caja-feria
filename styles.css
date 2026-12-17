@@ -420,13 +420,31 @@ h3 {
 
 .order-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 8px;
   margin-top: 10px;
 }
 
 .order-actions .btn {
   flex: 1 1 auto;
+}
+
+/* Botón principal ancho de entrega acompañado de botones compactos solo con ícono >= 44 x 44 px (RF-003.1). */
+.order-actions .btn-deliver-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.order-actions .btn-icon-only {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
 }
 
 /* Botones táctiles >= 44 x 44 px */
@@ -1128,4 +1146,85 @@ label.f {
 
 #toast.show {
   opacity: 1;
+}
+
+/* Selector integrado de intercambio de ítems por precio equivalente (Spec 003) */
+.swap-box {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  margin-top: 10px;
+}
+
+.swap-option {
+  width: 100%;
+  min-height: 46px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: #ffffff;
+  text-align: left;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.swap-option.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.swap-option:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.swap-qty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* Controles de configuración y resumen diario de Point Smart 2 (Spec 003) */
+.point-subtype-row {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  background: #fafaf9;
+}
+
+.point-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.point-row:last-child {
+  border-bottom: 0;
+}
+
+.point-row-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.point-summary {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  margin-top: 10px;
 }
