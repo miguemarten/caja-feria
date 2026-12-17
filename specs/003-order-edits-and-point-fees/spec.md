@@ -1,6 +1,6 @@
 # Spec 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
-- Estado: aprobada
+- Estado: en implementación
 - Creada: 2026-12-17 · Actualizada: 2026-12-17
 - Hito: 1
 - Rama: `feat/003-order-edits-and-point-fees`

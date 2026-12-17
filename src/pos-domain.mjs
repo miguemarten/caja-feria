@@ -629,3 +629,353 @@ export function getCashDayStockAlert(dayRemaining, threshold = DEFAULT_LOW_STOCK
   }
   return { level: 'normal', badgeText: '' };
 }
+
+function expandLineUnitIngredients(line, combos = []) {
+  const map = Object.create(null);
+  if (!line || typeof line !== 'object') return map;
+  if (line.type === 'combo') {
+    const comboItems = Array.isArray(line.items)
+      ? line.items
+      : (Array.isArray(combos) ? combos.find(c => c && c.id === line.refId)?.items : null);
+    if (Array.isArray(comboItems)) {
+      for (const item of comboItems) {
+        if (!item || typeof item.productId !== 'string' || !item.productId) continue;
+        const q = Math.floor(Number(item.qty) || 0);
+        if (q > 0) map[item.productId] = (map[item.productId] || 0) + q;
+      }
+    }
+    return map;
+  }
+  if (typeof line.refId === 'string' && line.refId) {
+    map[line.refId] = 1;
+  }
+  return map;
+}
+
+function accumulateLinesIngredients(lines, combos = []) {
+  const totals = Object.create(null);
+  if (!Array.isArray(lines)) return totals;
+  for (const line of lines) {
+    const lineQty = Math.floor(Number(line?.qty) || 0);
+    if (lineQty <= 0) continue;
+    const perUnit = expandLineUnitIngredients(line, combos);
+    for (const [pid, unitQty] of Object.entries(perUnit)) {
+      totals[pid] = (totals[pid] || 0) + unitQty * lineQty;
+    }
+  }
+  return totals;
+}
+
+function cloneOrderLine(line) {
+  const copy = {
+    type: line.type === 'combo' ? 'combo' : 'product',
+    refId: String(line.refId ?? ''),
+    name: String(line.name ?? ''),
+    unitPrice: roundClp(line.unitPrice),
+    qty: Math.max(1, Math.floor(Number(line.qty) || 0)),
+  };
+  if (copy.type === 'combo' && Array.isArray(line.items)) {
+    copy.items = line.items
+      .filter(it => it && typeof it.productId === 'string')
+      .map(it => ({ productId: it.productId, qty: Math.max(1, Math.floor(Number(it.qty) || 0)) }));
+  }
+  return copy;
+}
+
+function normalizeComboRecipeKey(items) {
+  if (!Array.isArray(items)) return '';
+  const grouped = Object.create(null);
+  for (const it of items) {
+    if (!it || typeof it.productId !== 'string') continue;
+    const q = Math.floor(Number(it.qty) || 0);
+    if (q > 0) grouped[it.productId] = (grouped[it.productId] || 0) + q;
+  }
+  return Object.keys(grouped).sort().map(pid => `${pid}:${grouped[pid]}`).join('|');
+}
+
+function linesMatchForConsolidation(a, b) {
+  if (!a || !b) return false;
+  if (a.type !== b.type || a.refId !== b.refId) return false;
+  if (roundClp(a.unitPrice) !== roundClp(b.unitPrice)) return false;
+  if (a.type === 'combo') {
+    return normalizeComboRecipeKey(a.items) === normalizeComboRecipeKey(b.items);
+  }
+  return true;
+}
+
+function areOrderLinesEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i];
+    const lb = b[i];
+    if (!la || !lb) return false;
+    if (!linesMatchForConsolidation(la, lb)) return false;
+    if (Math.floor(Number(la.qty) || 0) !== Math.floor(Number(lb.qty) || 0)) return false;
+    if (String(la.name ?? '') !== String(lb.name ?? '')) return false;
+  }
+  return true;
+}
+
+/**
+ * Calcula cuántas unidades de la línea origen pueden intercambiarse por el candidato considerando
+ * ingredientes liberados por la línea origen y el consumo vigente del borrador.
+ * @param {{ sourceLine?: object, candidate?: object, draftLines?: Array<object>, originalLines?: Array<object>, dayRemainingByProduct?: Record<string, number | null>, combos?: Array<object> }} [params]
+ * @returns {number}
+ */
+export function computeMaxSwappableUnits({
+  sourceLine,
+  candidate,
+  draftLines = [],
+  originalLines = [],
+  dayRemainingByProduct = {},
+  combos = [],
+} = {}) {
+  const sourceQty = Math.floor(Number(sourceLine?.qty) || 0);
+  if (!sourceLine || !candidate || sourceQty < 1) return 0;
+
+  const remMap = isPlainObject(dayRemainingByProduct) ? dayRemainingByProduct : {};
+  const origUnits = accumulateLinesIngredients(originalLines, combos);
+  const draftUnits = accumulateLinesIngredients(draftLines, combos);
+  const sourcePerUnit = expandLineUnitIngredients(sourceLine, combos);
+  const candPerUnit = expandLineUnitIngredients(candidate, combos);
+
+  let maxK = sourceQty;
+  for (const [pid, candQty] of Object.entries(candPerUnit)) {
+    if (candQty <= 0) continue;
+    const rawRem = Object.hasOwn(remMap, pid) ? remMap[pid] : null;
+    if (rawRem === null || rawRem === undefined || !Number.isFinite(Number(rawRem))) continue;
+
+    // El pedido original ya estaba descontado del stock del día, así que se suma de vuelta antes de restar el borrador.
+    const freeInDraft = Math.floor(Number(rawRem)) + (origUnits[pid] || 0) - (draftUnits[pid] || 0);
+    const srcQty = sourcePerUnit[pid] || 0;
+    const delta = srcQty - candQty;
+
+    if (delta >= 0) {
+      if (freeInDraft + delta < 0) return 0;
+      continue;
+    }
+
+    const netNeed = -delta;
+    if (freeInDraft <= 0) return 0;
+    maxK = Math.min(maxK, Math.floor(freeInDraft / netNeed));
+    if (maxK <= 0) return 0;
+  }
+
+  return Math.max(0, Math.min(sourceQty, maxK));
+}
+
+/**
+ * Lista los productos y combos visibles del mismo precio unitario (> $0) con su máximo intercambiable.
+ * @param {{ sourceLine?: object, draftLines?: Array<object>, originalLines?: Array<object>, products?: Array<object>, combos?: Array<object>, dayRemainingByProduct?: Record<string, number | null> }} [params]
+ * @returns {Array<object>}
+ */
+export function listEquivalentCandidates({
+  sourceLine,
+  draftLines = [],
+  originalLines = [],
+  products = [],
+  combos = [],
+  dayRemainingByProduct = {},
+} = {}) {
+  const targetPrice = roundClp(sourceLine?.unitPrice);
+  if (!sourceLine || targetPrice <= 0) return [];
+
+  const result = [];
+  const pushIfMatch = (type, item) => {
+    if (!item || !item.active || typeof item.id !== 'string' || !item.id) return;
+    const price = roundClp(item.price);
+    if (price <= 0 || price !== targetPrice) return;
+    if (sourceLine.type === type && sourceLine.refId === item.id) return;
+
+    const candidate = {
+      key: `${type}:${item.id}`,
+      type,
+      refId: item.id,
+      name: String(item.name ?? ''),
+      unitPrice: price,
+      ...(type === 'combo'
+        ? {
+          items: Array.isArray(item.items)
+            ? item.items.filter(x => x && typeof x.productId === 'string').map(x => ({ productId: x.productId, qty: Math.max(1, Math.floor(Number(x.qty) || 0)) }))
+            : [],
+        }
+        : {}),
+    };
+    const maxSwappable = computeMaxSwappableUnits({
+      sourceLine,
+      candidate,
+      draftLines,
+      originalLines,
+      dayRemainingByProduct,
+      combos,
+    });
+    result.push({
+      ...candidate,
+      maxSwappable,
+      exhausted: maxSwappable <= 0,
+    });
+  };
+
+  if (Array.isArray(products)) {
+    for (const p of products) pushIfMatch('product', p);
+  }
+  if (Array.isArray(combos)) {
+    for (const c of combos) pushIfMatch('combo', c);
+  }
+  return result;
+}
+
+/**
+ * Aplica un intercambio de unidades en el borrador de líneas, consolidando destinos equivalentes.
+ * @param {{ draftLines?: Array<object>, lineIndex?: number, candidate?: object, qty?: number, originalLines?: Array<object>, dayRemainingByProduct?: Record<string, number | null>, combos?: Array<object> }} [params]
+ * @returns {{ ok: true, lines: Array<object> } | { ok: false, error: string }}
+ */
+export function applyDraftLineSwap({
+  draftLines,
+  lineIndex,
+  candidate,
+  qty = 1,
+  originalLines,
+  dayRemainingByProduct = {},
+  combos = [],
+} = {}) {
+  if (!Array.isArray(draftLines) || !Number.isInteger(lineIndex) || lineIndex < 0 || lineIndex >= draftLines.length) {
+    return { ok: false, error: 'Línea de pedido no válida.' };
+  }
+  const sourceLine = draftLines[lineIndex];
+  if (!sourceLine || !candidate || typeof candidate !== 'object') {
+    return { ok: false, error: 'Alternativa no válida.' };
+  }
+  const candPrice = roundClp(candidate.unitPrice);
+  const srcPrice = roundClp(sourceLine.unitPrice);
+  if (candPrice <= 0 || candPrice !== srcPrice) {
+    return { ok: false, error: 'Solo se permiten cambios por ítems de igual precio.' };
+  }
+  if (sourceLine.type === candidate.type && sourceLine.refId === candidate.refId) {
+    return { ok: false, error: 'Elige un ítem distinto al actual.' };
+  }
+  const swapQty = Number(qty);
+  if (!Number.isInteger(swapQty) || swapQty < 1) {
+    return { ok: false, error: 'Cantidad de cambio no válida.' };
+  }
+
+  const maxSwappable = computeMaxSwappableUnits({
+    sourceLine,
+    candidate,
+    draftLines,
+    originalLines: Array.isArray(originalLines) ? originalLines : draftLines,
+    dayRemainingByProduct,
+    combos,
+  });
+  if (swapQty > maxSwappable) {
+    return { ok: false, error: 'Stock insuficiente para realizar ese cambio.' };
+  }
+
+  const nextLines = draftLines.map(cloneOrderLine);
+  const updatedSource = nextLines[lineIndex];
+  updatedSource.qty -= swapQty;
+  if (updatedSource.qty <= 0) {
+    nextLines.splice(lineIndex, 1);
+  }
+
+  const destLine = cloneOrderLine({
+    type: candidate.type === 'combo' ? 'combo' : 'product',
+    refId: candidate.refId,
+    name: candidate.name,
+    unitPrice: candPrice,
+    qty: swapQty,
+    ...(candidate.type === 'combo' ? { items: candidate.items || [] } : {}),
+  });
+  const existingIdx = nextLines.findIndex(l => linesMatchForConsolidation(l, destLine));
+  if (existingIdx !== -1) {
+    nextLines[existingIdx].qty += swapQty;
+  } else {
+    nextLines.push(destLine);
+  }
+
+  return { ok: true, lines: nextLines };
+}
+
+/**
+ * Calcula la vista previa atómica de cambios de ítems y/o medio de pago sobre una venta confirmada.
+ * @param {object} sale
+ * @param {{ nextMethod?: string, nextLines?: Array<object> }} [changes]
+ * @returns {{ ok: true, unchanged: boolean, linesChanged: boolean, paymentChanged: boolean, clearsDiscountWarning: boolean, previousDiscount: number, nextSale: object } | { ok: false, error: string }}
+ */
+export function previewSaleModification(sale, { nextMethod, nextLines } = {}) {
+  if (!isPlainObject(sale)) {
+    return { ok: false, error: 'Venta no válida.' };
+  }
+  if (sale.voided === true) {
+    return { ok: false, error: 'No se puede modificar una venta anulada.' };
+  }
+
+  const hasSaleLines = Array.isArray(sale.lines);
+  let resolvedLines;
+  let linesChanged = false;
+
+  if (nextLines !== undefined && hasSaleLines) {
+    if (!Array.isArray(nextLines) || nextLines.length === 0) {
+      return { ok: false, error: 'El pedido debe conservar al menos un ítem.' };
+    }
+    let linesSubtotal = 0;
+    resolvedLines = [];
+    for (const rawLine of nextLines) {
+      if (!isPlainObject(rawLine)) {
+        return { ok: false, error: 'Línea de pedido no válida.' };
+      }
+      const qty = Number(rawLine.qty);
+      if (!Number.isInteger(qty) || qty < 1) {
+        return { ok: false, error: 'Cantidad de línea no válida.' };
+      }
+      const unitPrice = roundClp(rawLine.unitPrice);
+      linesSubtotal += unitPrice * qty;
+      resolvedLines.push(cloneOrderLine(rawLine));
+    }
+    if (linesSubtotal !== roundClp(sale.subtotal)) {
+      return { ok: false, error: 'Los ítems modificados deben mantener exactamente el subtotal original.' };
+    }
+    linesChanged = !areOrderLinesEqual(sale.lines, resolvedLines);
+  } else if (hasSaleLines) {
+    resolvedLines = sale.lines.map(cloneOrderLine);
+  }
+
+  const targetMethod = nextMethod ?? (typeof sale.method === 'string' && PAYMENT_METHODS.includes(sale.method) ? sale.method : 'cash');
+  const candidateSale = resolvedLines !== undefined ? { ...sale, lines: resolvedLines } : { ...sale };
+  const payPreview = previewSalePaymentChange(candidateSale, targetMethod);
+  if (!payPreview.ok) {
+    return payPreview;
+  }
+
+  const paymentChanged = !payPreview.unchanged;
+  return {
+    ok: true,
+    unchanged: !linesChanged && !paymentChanged,
+    linesChanged,
+    paymentChanged,
+    clearsDiscountWarning: payPreview.clearsDiscountWarning,
+    previousDiscount: payPreview.previousDiscount,
+    nextSale: payPreview.nextSale,
+  };
+}
+
+/**
+ * Aplica de forma inmutable modificaciones de líneas y/o medio de pago sobre la lista de ventas.
+ * @param {Array<object>} sales
+ * @param {string} saleId
+ * @param {{ nextMethod?: string, nextLines?: Array<object> }} [changes]
+ * @returns {{ ok: true, sale: object, sales: Array<object> } | { ok: false, error: string, sales: Array<object> }}
+ */
+export function applySaleModification(sales, saleId, changes = {}) {
+  const list = Array.isArray(sales) ? sales : [];
+  const idx = list.findIndex(s => s && s.id === saleId);
+  if (idx === -1) {
+    return { ok: false, error: 'Venta no encontrada.', sales: list.slice() };
+  }
+  const preview = previewSaleModification(list[idx], changes);
+  if (!preview.ok) {
+    return { ok: false, error: preview.error, sales: list.slice() };
+  }
+  const nextSales = list.map((s, i) => (i === idx ? preview.nextSale : s));
+  return { ok: true, sale: preview.nextSale, sales: nextSales };
+}

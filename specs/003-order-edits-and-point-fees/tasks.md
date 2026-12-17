@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 0/7
+- Progreso: 1/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -18,7 +18,7 @@
   5. surge solapamiento entre tareas `(P)` → cancelar paralelismo y serializar.
 
 ## Fase 1 — Base y dominio puro
-- [ ] **T1** — Implementar lógica pura de intercambio por precio equivalente y modificación atómica de ventas en `src/pos-domain.mjs`
+- [x] **T1** — Implementar lógica pura de intercambio por precio equivalente y modificación atómica de ventas en `src/pos-domain.mjs`
   - Requisitos: RF-003.2, RF-003.6, RF-003.7, RF-003.8, RF-003.9, RF-003.10, RF-003.11, RF-003.12, RF-003.13, RF-003.14
   - Dependencias: ninguna
   - Archivos: `src/pos-domain.mjs`, `tests/pos-domain.test.mjs`
