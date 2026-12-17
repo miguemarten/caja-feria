@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 2/7
+- Progreso: 3/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -35,7 +35,7 @@
   - Hecho cuando: `node --test tests/pos-domain.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
 ## Fase 2 — Controladores de paneles y sistema visual
-- [ ] **T3** — Extender controladores de paneles en `src/pos-sheets.mjs` para modificación unificada de pedido y cierre con Point Smart 2
+- [x] **T3** — Extender controladores de paneles en `src/pos-sheets.mjs` para modificación unificada de pedido y cierre con Point Smart 2
   - Requisitos: RF-003.2, RF-003.3, RF-003.6, RF-003.10, RF-003.11, RF-003.15, RF-003.16, RF-003.24, RF-003.25
   - Dependencias: T2
   - Archivos: `src/pos-sheets.mjs`, `tests/pos-sheets.test.mjs`
