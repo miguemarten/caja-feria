@@ -154,3 +154,75 @@ test('RF-002.18, RF-002.19, RF-002.20, RF-002.21, RF-002.22, RF-002.23, RF-002.2
     assert.ok(html.includes(cls), `Falta usar clase visual ${cls} en index.html`);
   }
 });
+
+// --- Spec 003 T5: Integración en index.html ---
+
+test('RF-003.1, RF-003.2, RF-003.3, RF-003.4, RF-003.5, RNF-003.1: renders single-row Pedidos actions with accessible icon buttons, omits actions on voided sales and wires Venta registrada edit action', () => {
+  const html = readHtml();
+  assert.match(html, /class="btn [^"]*btn-deliver-main"/);
+  assert.match(html, /class="btn ghost sm btn-icon-only"[^>]*aria-label="Modificar pedido #\$\{esc\(s\.num\)\}"/);
+  assert.match(html, /class="btn danger sm btn-icon-only"[^>]*aria-label="Anular pedido #\$\{esc\(s\.num\)\}"[^>]*data-a="void"/);
+  assert.match(html, /data-a="void"[^>]*>\$\{icon\('trash', 'ic-svg'\)\}/);
+  assert.match(html, /actions\s*&&\s*!s\.voided[\s\S]*class="order-actions"/);
+  assert.match(html, /case\s*'sale-success'\s*:[\s\S]*data-a="edit-payment"[^>]*>[\s\S]*Modificar pedido/);
+});
+
+test('RF-003.6, RF-003.7, RF-003.8, RF-003.9, RF-003.10, RF-003.11, RF-003.12, RF-003.13, RF-003.14, RF-003.15, RF-003.16: wires unified order edit sheet with equivalent item swap, AGOTADO badge and atomic pe-save', () => {
+  const html = readHtml();
+  for (const symbol of [
+    'listEquivalentCandidates',
+    'applySaleModification',
+    'applySalePaymentChange',
+    'openOrderLineSwap',
+    'closeOrderLineSwap',
+    'selectOrderSwapCandidate',
+    'setOrderSwapQty',
+    'commitOrderLineSwap',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  assert.ok(html.includes('Sin alternativas de igual precio'), 'Debe mostrar mensaje cuando no hay alternativas de igual precio');
+  assert.match(html, /class="stock-pill exhausted">AGOTADO/);
+  assert.match(html, /data-a="pe-open-swap"/);
+  assert.match(html, /data-a="pe-close-swap"/);
+  assert.match(html, /data-a="pe-pick-swap"/);
+  assert.match(html, /data-a="pe-swap-dec"/);
+  assert.match(html, /data-a="pe-swap-inc"/);
+  assert.match(html, /data-a="pe-apply-swap"/);
+  assert.match(html, /data-a="pe-save"/);
+});
+
+test('RF-003.18, RF-003.19, RF-003.20, RF-003.21: wires configurable Point Smart 2 subtypes in Ajustes with data-raw-num inputs and validation', () => {
+  const html = readHtml();
+  for (const symbol of ['MAX_POINT_SUBTYPES', 'normalizeStoredPointSubtypes', 'validatePointSubtypesInput']) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  assert.match(html, /data-a="add-point-subtype"/);
+  assert.match(html, /data-a="del-point-subtype"/);
+  assert.match(html, /data-a="save-point-subtypes"/);
+  assert.match(html, /data-ps-field="ratePct"[^>]*data-raw-num="1"/);
+  assert.match(html, /data-ps-field="fixedFee"[^>]*data-raw-num="1"/);
+});
+
+test('RF-003.22, RF-003.23, RF-003.24, RF-003.25, RF-003.26, RF-003.27, RF-003.28, RF-003.29, RF-003.30, RNF-003.3: wires Point Smart 2 closing summary, validation precedence, reopen preload and Ganancia real in Reportes and .xlsx', () => {
+  const html = readHtml();
+  for (const symbol of [
+    'evaluatePointSummaryDraft',
+    'summarizePointForDays',
+    'createCloseDaySheet',
+    'updateCloseDayPointRow',
+    'validateCloseDaySubmission',
+  ]) {
+    assert.ok(html.includes(symbol), `Falta integrar ${symbol} en index.html`);
+  }
+  assert.match(html, /data-ps-close="amount"/);
+  assert.match(html, /data-ps-close="txCount"[^>]*data-raw-num="1"/);
+  assert.ok(html.includes('Comisión Point Smart 2'), 'Debe mostrar Comisión Point Smart 2');
+  assert.ok(html.includes('Abono neto MP'), 'Debe mostrar Abono neto MP');
+  assert.ok(html.includes('Ganancia real'), 'Debe mostrar Ganancia real en Reportes y Excel');
+  assert.equal(
+    /https?:\/\/(?!schemas\.openxmlformats\.org)/i.test(html),
+    false,
+    'index.html no debe contener URLs externas distintas a namespaces XML',
+  );
+});

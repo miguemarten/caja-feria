@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 4/7
+- Progreso: 5/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -52,7 +52,7 @@
   - Hecho cuando: `node --test tests/styles.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`.
 
 ## Fase 3 — Integración en interfaz y caché PWA
-- [ ] **T5** — Integrar fila compacta en `Pedidos`, panel unificado, configuración/cierre Point Smart 2, `Reportes` y `.xlsx` en `index.html`
+- [x] **T5** — Integrar fila compacta en `Pedidos`, panel unificado, configuración/cierre Point Smart 2, `Reportes` y `.xlsx` en `index.html`
   - Requisitos: RF-003.1, RF-003.2, RF-003.3, RF-003.4, RF-003.5, RF-003.6, RF-003.7, RF-003.8, RF-003.9, RF-003.10, RF-003.11, RF-003.12, RF-003.13, RF-003.14, RF-003.15, RF-003.16, RF-003.18, RF-003.19, RF-003.20, RF-003.21, RF-003.22, RF-003.23, RF-003.24, RF-003.25, RF-003.26, RF-003.27, RF-003.28, RF-003.29, RF-003.30, RNF-003.1, RNF-003.2, RNF-003.3
   - Dependencias: T3, T4
   - Archivos: `index.html`, `tests/ui-integration.test.mjs`
