@@ -166,6 +166,10 @@ header h1 {
 }
 
 header .chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 13px;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.18);
@@ -374,6 +378,8 @@ h3 {
 .stock-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  text-align: center;
   max-width: 100%;
   font-size: 12px;
   font-weight: 750;
@@ -512,6 +518,10 @@ h3 {
 
 .row.between {
   justify-content: space-between;
+}
+
+.row.between > .btn {
+  flex-shrink: 0;
 }
 
 .stack > * + * {
@@ -672,6 +682,7 @@ nav#tabs .dot {
 }
 
 .sheet-close {
+  flex-shrink: 0;
   min-width: 44px;
   min-height: 44px;
   border-radius: 12px;
@@ -734,6 +745,10 @@ nav#tabs .dot {
 }
 
 .quick button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   min-height: 46px;
   min-width: 44px;
   padding: 10px 6px;
@@ -773,6 +788,7 @@ nav#tabs .dot {
 }
 
 .qty button {
+  flex-shrink: 0;
   min-width: 44px;
   min-height: 44px;
   border-radius: 12px;
@@ -978,13 +994,20 @@ th.r {
 
 .pill-tabs {
   display: flex;
+  align-items: center;
   gap: 6px;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 4px;
   margin-bottom: 10px;
 }
 
 .pill-tabs button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   white-space: nowrap;
   min-height: 44px;
   min-width: 44px;
