@@ -3,6 +3,12 @@
 <!-- Una entrada por sesión, la más reciente arriba. La escribe /cerrar-sesion.
      Es la memoria entre sesiones: al empezar, se lee la última entrada. -->
 
+## 2026-12-18
+- Hecho: especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `97/97` tests, sintaxis PWA, trazabilidad `32/32`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `003-order-edits-and-point-fees`; integración en `main`, publicación de versión `v0.4.0` (`CHANGELOG.md` + etiqueta anotada `v0.4.0`) y `push` a `origin/main` para actualizar GitHub Pages (`caja-feria-v5`).
+- Spec activa: ninguna (`003-order-edits-and-point-fees` cerrada en estado `implementada`, `7/7`).
+- Pendiente: validar la actualización offline de la PWA (`caja-feria-v5`) en el iPhone (respaldo JSON previo recomendado) probando el intercambio equivalente de productos, la fila compacta de acciones en `Pedidos` y el resumen/comisiones Point Smart 2 al cerrar caja y en reportes; opcionalmente atender en una futura iteración la nota menor defensiva de `revisor-sdd` sobre `netPayout` en `sanitizeStoredPointSummary`.
+- Siguiente paso: abrir `https://miguemarten.github.io/caja-feria/` en el iPhone para comprobar `v0.4.0` y, cuando quieras iniciar otra funcionalidad, ejecutar `/especificar 004`.
+
 ## 2026-12-16
 - Hecho: especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `78/78` tests, sintaxis PWA, trazabilidad `30/30`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `002-payment-edit-stock-alerts`; integración en `main`, publicación de versión `v0.3.0` (`CHANGELOG.md` + etiqueta anotada `v0.3.0`) y `push` a `origin/main` para actualizar GitHub Pages (`caja-feria-v4`).
 - Spec activa: ninguna (`002-payment-edit-stock-alerts` cerrada en estado `implementada`, `7/7`).

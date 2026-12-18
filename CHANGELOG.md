@@ -10,6 +10,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.4.0] - 2026-12-18
+
 ### Agregado
 - Panel unificado de modificación de pedidos (desde `Pedidos` y `Venta registrada`) que, además de cambiar el medio de pago, permite intercambiar `1` o más unidades de cualquier producto o combo por otro ítem visible de igual precio unitario (`> $0`) con stock disponible, descontando e integrando el stock del día automáticamente sin alterar el total, número ni metadatos del pedido.
 - Configuración en `Ajustes` de `1` a `8` subtipos de tarjeta para Point Smart 2 (`Débito`, `Crédito` y `Prepago / QR` iniciales) con porcentaje de comisión (`0..100%` hasta 2 decimales), costo fijo entero por transacción y opción `+ IVA 19%`, conservada en respaldos JSON.
