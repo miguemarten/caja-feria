@@ -96,3 +96,20 @@ test('RF-003.1, RNF-003.2: defines single-row order actions with flexible delive
   assert.match(css, /\.point-row\s*\{/);
   assert.match(css, /\.point-summary\s*\{/);
 });
+
+test('RNF-001.3, RNF-003.2: prevents flex shrinking and centers pill, chip, quick and header controls without clipping', () => {
+  const css = readCss();
+  assert.match(css, /\.pill-tabs\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.pill-tabs\s+button\s*\{[^}]*(?:flex:\s*0\s+0\s+auto|flex-shrink:\s*0)/);
+  assert.match(css, /\.pill-tabs\s+button\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /\.pill-tabs\s+button\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.pill-tabs\s+button\s*\{[^}]*justify-content:\s*center/);
+  assert.match(css, /header\s+\.chip\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(css, /header\s+\.chip\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /\.sheet-close\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(css, /\.qty\s+button\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(css, /\.row\.between\s*>\s*\.btn\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(css, /\.quick\s+button\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /\.quick\s+button\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.quick\s+button\s*\{[^}]*justify-content:\s*center/);
+});

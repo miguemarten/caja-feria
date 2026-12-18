@@ -217,9 +217,11 @@ test('RF-003.22, RF-003.23, RF-003.24, RF-003.25, RF-003.26, RF-003.27, RF-003.2
   }
   assert.match(html, /data-ps-close="amount"/);
   assert.match(html, /data-ps-close="txCount"[^>]*data-raw-num="1"/);
-  assert.ok(html.includes('Comisión Point Smart 2'), 'Debe mostrar Comisión Point Smart 2');
-  assert.ok(html.includes('Abono neto MP'), 'Debe mostrar Abono neto MP');
+  assert.ok(html.includes('Comisión tarjeta'), 'Debe mostrar Comisión tarjeta');
+  assert.ok(html.includes('Abono neto tarjeta'), 'Debe mostrar Abono neto tarjeta');
+  assert.ok(html.includes('Comisiones por tarjeta'), 'Debe mostrar Comisiones por tarjeta');
   assert.ok(html.includes('Ganancia real'), 'Debe mostrar Ganancia real en Reportes y Excel');
+  assert.equal(/Point Smart 2|Mercado Pago|Tarjeta MP/i.test(html), false, 'index.html no debe mostrar marcas comerciales de máquina de pago');
   assert.equal(
     /https?:\/\/(?!schemas\.openxmlformats\.org)/i.test(html),
     false,

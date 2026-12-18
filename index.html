@@ -85,7 +85,7 @@ import {
 
 // ====== Constantes y estado ======
 const STORE_KEY = 'cajaFeria.v1';
-const METHODS = { cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta MP', courtesy: 'Cortesía' };
+const METHODS = { cash: 'Efectivo', transfer: 'Transferencia', card: 'Tarjeta', courtesy: 'Cortesía' };
 const METHOD_ICONS = { cash: 'paymentCash', transfer: 'paymentTransfer', card: 'paymentCard', courtesy: 'paymentCourtesy' };
 const THEME_META = { 'carmín': '#a3262c', 'esmeralda': '#0f766e', 'azul': '#1d4ed8', 'grafito': '#27272a' };
 const safeMethod = m => (Object.hasOwn(METHODS, m) ? m : 'cash');
@@ -559,7 +559,7 @@ function viewCash() {
       <div class="kv"><span>− Gastos pagados con caja</span><b>${fmt(s.expensesCash)}</b></div>
       <div class="kv"><span><b>Efectivo esperado</b></span><b class="big" style="font-size:24px">${fmt(expectedCash(state.currentDay))}</b></div>
       <div class="kv"><span>Transferencias</span><b>${fmt(s.byMethod.transfer)}</b></div>
-      <div class="kv"><span>Tarjeta Mercado Pago</span><b>${fmt(s.byMethod.card)}</b></div>
+      <div class="kv"><span>Tarjeta</span><b>${fmt(s.byMethod.card)}</b></div>
     </div>
     <button type="button" class="btn primary block" data-a="close-day">Cerrar día y hacer arqueo</button>
     <h2>Stock del día</h2><div class="card">${stockRows || '<div class="muted small">Sin productos visibles.</div>'}</div>
@@ -588,7 +588,7 @@ function viewReports() {
   const methodBars = ['cash', 'transfer', 'card'].map(m => `<div class="bar"><span class="lbl" style="width:96px">${METHODS[m]}</span><div class="track"><div class="fill" style="width:${s.byMethod[m] / maxM * 100}%"></div></div><span class="val">${fmt(s.byMethod[m])}</span></div>`).join('');
   let perDay = '';
   if (scope === 'all') {
-    perDay = `<h2>Por día</h2><div class="card" style="overflow-x:auto"><table><tr><th>Día</th><th class="r">Ventas</th><th class="r">Gastos</th><th class="r">Com. MP</th><th class="r">Abono MP</th><th class="r">Ganancia real</th><th class="r">Arqueo</th></tr>${keys.map(k => {
+    perDay = `<h2>Por día</h2><div class="card" style="overflow-x:auto"><table><tr><th>Día</th><th class="r">Ventas</th><th class="r">Gastos</th><th class="r">Com. tarjeta</th><th class="r">Abono tarjeta</th><th class="r">Ganancia real</th><th class="r">Arqueo</th></tr>${keys.map(k => {
       const x = summarize([k]), d = state.days[k];
       return `<tr><td>${esc(dayLabel(k))}</td><td class="r">${fmt(x.net)}</td><td class="r">${fmt(x.expenses)}</td><td class="r">${fmt(x.pointFee)}</td><td class="r">${fmt(x.pointNetPayout)}</td><td class="r ${x.profit >= 0 ? 'pos' : 'neg'}">${fmt(x.profit)}</td><td class="r small">${d.closed && d.countedCash !== null && d.countedCash !== undefined ? diffTxt(d.countedCash - d.expectedAtClose) : '—'}</td></tr>`;
     }).join('')}</table></div>`;
@@ -596,17 +596,17 @@ function viewReports() {
   return `${tabs}
     <div class="stats">
       <div class="stat hl"><div class="l">Ventas netas</div><div class="v">${fmt(s.net)}</div></div>
-      <div class="stat"><div class="l">Ganancia real (ventas − gastos − com. MP)</div><div class="v ${s.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.profit)}</div></div>
+      <div class="stat"><div class="l">Ganancia real (ventas − gastos − com. tarjeta)</div><div class="v ${s.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.profit)}</div></div>
       <div class="stat"><div class="l">N° ventas</div><div class="v">${s.count}</div></div>
       <div class="stat"><div class="l">Ticket promedio</div><div class="v">${fmt(s.avg)}</div></div>
       <div class="stat"><div class="l">Gastos</div><div class="v">${fmt(s.expenses)}</div></div>
-      <div class="stat"><div class="l">Comisión Point Smart 2</div><div class="v">${fmt(s.pointFee)}</div></div>
-      <div class="stat"><div class="l">Abono neto MP</div><div class="v">${fmt(s.pointNetPayout)}</div></div>
+      <div class="stat"><div class="l">Comisión tarjeta</div><div class="v">${fmt(s.pointFee)}</div></div>
+      <div class="stat"><div class="l">Abono neto tarjeta</div><div class="v">${fmt(s.pointNetPayout)}</div></div>
       <div class="stat"><div class="l">Producto estrella</div><div class="v" style="font-size:15px">${items[0] ? esc(items[0][0]) : '—'}</div></div>
     </div>
     <h2>Por medio de pago</h2><div class="card">${methodBars}
-      <div class="kv" style="margin-top:8px;border-top:1px dashed var(--line);padding-top:8px"><span>Comisión Point Smart 2</span><b class="tabular neg">${fmt(s.pointFee)}</b></div>
-      <div class="kv"><span>Abono neto MP</span><b class="tabular">${fmt(s.pointNetPayout)}</b></div>
+      <div class="kv" style="margin-top:8px;border-top:1px dashed var(--line);padding-top:8px"><span>Comisión tarjeta</span><b class="tabular neg">${fmt(s.pointFee)}</b></div>
+      <div class="kv"><span>Abono neto tarjeta</span><b class="tabular">${fmt(s.pointNetPayout)}</b></div>
     </div>
     <h2>Ítems vendidos</h2><div class="card"><table><tr><th>Ítem</th><th class="r">Cant.</th><th class="r">Monto</th></tr>${items.map(([n, v]) => `<tr><td>${esc(n)}</td><td class="r">${esc(v.units)}</td><td class="r">${fmt(v.amount)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Sin ventas</td></tr>'}</table></div>
     <h2>Unidades por producto <span class="small muted">(incluye combos)</span></h2><div class="card"><table>${units.map(([n, q]) => `<tr><td>${esc(n)}</td><td class="r"><b>${esc(q)}</b></td></tr>`).join('') || '<tr><td class="muted">Sin ventas</td></tr>'}</table></div>
@@ -642,7 +642,7 @@ function viewSettings() {
         <button type="button" class="btn primary sm" data-a="save-low-stock">Guardar</button>
       </div>
     </div>
-    <div class="row between"><h2>Comisiones Point Smart 2</h2><button type="button" class="btn sm ghost" data-a="add-point-subtype" ${pointSubtypes.length >= MAX_POINT_SUBTYPES ? 'disabled' : ''}>${icon('plus', 'ic-svg')} Subtipo</button></div>
+    <div class="row between"><h2>Comisiones por tarjeta</h2><button type="button" class="btn sm ghost" data-a="add-point-subtype" ${pointSubtypes.length >= MAX_POINT_SUBTYPES ? 'disabled' : ''}>${icon('plus', 'ic-svg')} Subtipo</button></div>
     <div class="card stack">
       <p class="small muted" style="margin:0">Configura de 1 a ${MAX_POINT_SUBTYPES} tipos de tarjeta (porcentaje, costo fijo por transacción e IVA 19% sobre la comisión).</p>
       ${pointSubtypes.map((sub, i) => `<div class="point-subtype-row stack">
@@ -808,11 +808,11 @@ function renderSheet() {
         <div class="card" style="text-align:center;margin-top:10px"><div class="muted small">Diferencia</div><div class="big" id="cd-diff">${countedNum !== null ? diffTxt(countedNum - exp) : '—'}</div></div>
         <div class="card"><div class="small muted" style="margin-bottom:6px">Compara con tus apps:</div>
           <div class="kv"><span>Transferencias (${esc(s.countByMethod.transfer)})</span><b>${fmt(s.byMethod.transfer)}</b></div>
-          <div class="kv"><span>Tarjeta Mercado Pago (${esc(s.countByMethod.card)})</span><b>${fmt(s.byMethod.card)}</b></div>
+          <div class="kv"><span>Tarjeta (${esc(s.countByMethod.card)})</span><b>${fmt(s.byMethod.card)}</b></div>
           <div class="kv"><span>Total vendido del día</span><b>${fmt(s.net)}</b></div></div>
-        <h3>Point Smart 2 · Comisiones (opcional)</h3>
+        <h3>Comisiones por tarjeta (opcional)</h3>
         <div class="card">
-          <div class="small muted" style="margin-bottom:6px">Referencia Tarjeta MP en app: <b class="tabular">${fmt(s.byMethod.card)}</b> (${esc(s.countByMethod.card)} venta(s))</div>
+          <div class="small muted" style="margin-bottom:6px">Referencia Tarjeta en app: <b class="tabular">${fmt(s.byMethod.card)}</b> (${esc(s.countByMethod.card)} venta(s))</div>
           ${pointRows.map((row, i) => `<div class="point-row">
             <div class="row between">
               <b>${esc(row.name)}${row.historical ? ' <span class="tag">histórico</span>' : ''}</b>
@@ -1049,13 +1049,13 @@ function reportSheets() {
   const keys = Object.keys(state.days).sort();
   const all = summarize(null);
   const resumen = [['Resumen feria', ''],
-    ['Ventas netas', M(all.net)], ['Gastos', M(all.expenses)], ['Comisión Point Smart 2', M(all.pointFee)],
-    ['Abono neto MP', M(all.pointNetPayout)], ['Ganancia real', M(all.profit)],
+    ['Ventas netas', M(all.net)], ['Gastos', M(all.expenses)], ['Comisión tarjeta', M(all.pointFee)],
+    ['Abono neto tarjeta', M(all.pointNetPayout)], ['Ganancia real', M(all.profit)],
     ['N° ventas', all.count], ['Ticket promedio', M(all.avg)],
-    ['Efectivo', M(all.byMethod.cash)], ['Transferencia', M(all.byMethod.transfer)], ['Tarjeta MP', M(all.byMethod.card)],
+    ['Efectivo', M(all.byMethod.cash)], ['Transferencia', M(all.byMethod.transfer)], ['Tarjeta', M(all.byMethod.card)],
     ['Venta bruta', M(all.gross)], ['Descuentos', M(all.discounts)], ['Cortesías (valor)', M(all.courtesy)],
     ['Ventas anuladas (n°)', all.voidedCount], ['Ventas anuladas ($)', M(all.voidedAmount)], ['Exportado', dateTimeStr(Date.now())]];
-  const porDia = [['Día', 'Ventas netas', 'N° ventas', 'Efectivo', 'Transferencia', 'Tarjeta MP', 'Descuentos', 'Cortesías', 'Gastos', 'Comisión Point Smart 2', 'Abono neto MP', 'Ganancia real', 'Fondo inicial', 'Efectivo esperado', 'Efectivo contado', 'Diferencia arqueo']];
+  const porDia = [['Día', 'Ventas netas', 'N° ventas', 'Efectivo', 'Transferencia', 'Tarjeta', 'Descuentos', 'Cortesías', 'Gastos', 'Comisión tarjeta', 'Abono neto tarjeta', 'Ganancia real', 'Fondo inicial', 'Efectivo esperado', 'Efectivo contado', 'Diferencia arqueo']];
   for (const k of keys) {
     const s = summarize([k]), d = state.days[k];
     const exp = d.closed && d.expectedAtClose !== undefined ? d.expectedAtClose : expectedCash(k);
@@ -1115,7 +1115,7 @@ function syncCloseDayPointDom(dayKey, daySummary) {
   const realProfit = s.net - s.expenses - totalFee;
   const diff = declared - s.byMethod.card;
   const mismatchHtml = declared > 0 && diff !== 0
-    ? `<div class="confirm-box" style="margin-top:8px;margin-bottom:0">${icon('warning', 'ic-svg')}<span>El total declarado en Point Smart 2 (${fmt(declared)}) difiere en ${fmt(Math.abs(diff))} de Tarjeta MP en la app (${fmt(s.byMethod.card)}). Puedes cerrar igual si corresponde.</span></div>`
+    ? `<div class="confirm-box" style="margin-top:8px;margin-bottom:0">${icon('warning', 'ic-svg')}<span>El total declarado con tarjeta (${fmt(declared)}) difiere en ${fmt(Math.abs(diff))} de Tarjeta en la app (${fmt(s.byMethod.card)}). Puedes cerrar igual si corresponde.</span></div>`
     : '';
   const missingTxHtml = !evalStrict.ok
     ? `<div class="confirm-box" style="margin-top:8px;margin-bottom:0">${icon('warning', 'ic-svg')}<span>${esc(evalStrict.error)}</span></div>`
@@ -1123,9 +1123,9 @@ function syncCloseDayPointDom(dayKey, daySummary) {
 
   const box = $('#cd-ps-summary');
   if (box) {
-    box.innerHTML = `<div class="kv"><span>Total declarado Point Smart 2</span><b class="tabular">${fmt(declared)}</b></div>
-      <div class="kv"><span>Comisión Point Smart 2</span><b class="tabular neg">${fmt(totalFee)}</b></div>
-      <div class="kv"><span>Abono neto MP</span><b class="tabular">${fmt(netPayout)}</b></div>
+    box.innerHTML = `<div class="kv"><span>Total declarado tarjeta</span><b class="tabular">${fmt(declared)}</b></div>
+      <div class="kv"><span>Comisión tarjeta</span><b class="tabular neg">${fmt(totalFee)}</b></div>
+      <div class="kv"><span>Abono neto tarjeta</span><b class="tabular">${fmt(netPayout)}</b></div>
       <div class="kv"><span><b>Ganancia real del día</b></span><b class="tabular ${realProfit >= 0 ? 'pos' : 'neg'}">${fmt(realProfit)}</b></div>
       ${missingTxHtml}${mismatchHtml}`;
   }
@@ -1534,7 +1534,7 @@ const actions = {
     ui.pointSubtypesDraft = null;
     save();
     render();
-    toast('Comisiones Point Smart 2 guardadas');
+    toast('Comisiones por tarjeta guardadas');
   },
   'edit-product': el => {
     const p = el.dataset.id ? productById(el.dataset.id) : { id: '', name: '', price: 0, active: true };
