@@ -1,6 +1,6 @@
 # Spec 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
-- Estado: en implementación
+- Estado: implementada
 - Creada: 2026-12-17 · Actualizada: 2026-12-17
 - Hito: 1
 - Rama: `feat/003-order-edits-and-point-fees`
@@ -122,3 +122,4 @@
 | 2026-12-17 | Versión inicial (`borrador`) | Solicitud de intercambio de productos de igual precio, fila compacta en Pedidos y cálculo de comisiones Point Smart 2 al cierre |
 | 2026-12-17 | Clarificación (`clarificada`) | Incorporados hallazgos #1..#6 de `revisor-sdd` y las 5 resoluciones adicionales confirmadas por el usuario |
 | 2026-12-17 | Aprobación (`aprobada`) | Spec 003 aprobada por el usuario para pasar a planificación |
+| 2026-12-18 | Verificación final (`implementada`) | Suite (97/97), sintaxis PWA, trazabilidad (32/32 + RNF-003.2 en WebKit 390×844) y auditorías revisor-sdd (convergencia + seguridad) aprobadas |

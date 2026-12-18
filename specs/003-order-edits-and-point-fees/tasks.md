@@ -1,7 +1,7 @@
 # Tareas 003 — Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2
 
 - Plan: [plan.md](plan.md) · Spec: [spec.md](spec.md)
-- Progreso: 6/7
+- Progreso: 7/7
 
 <!-- Leyenda:
      [ ] pendiente · [~] en curso · [x] hecha · [!] bloqueada (requiere replanificación)
@@ -69,7 +69,7 @@
   - Hecho cuando: `node --test tests/sw-assets.test.mjs`, `node --test` y `python3 scripts/check_syntax.py` pasan en `0`, y `docs/ARQUITECTURA.md` refleja `pointSubtypes`, `day.pointSummary` y `caja-feria-v5`.
 
 ## Fase 4 — Verificación
-- [ ] **T7** — Verificar la funcionalidad completa (`/verificar 003`)
+- [x] **T7** — Verificar la funcionalidad completa (`/verificar 003`)
   - Requisitos: todos (`RF-003.1`..`RF-003.30`, `RNF-003.1`..`RNF-003.3`)
   - Dependencias: T1..T6
   - Archivos: ninguno (solo lectura/ejecución; hallazgos se registran abajo)

@@ -26,7 +26,7 @@
 | v1-pwa | PWA instalable offline (`manifest.webmanifest` + `sw.js`) preparada para GitHub Pages e iPhone | 0 | implementada (anterior a SDD) | — |
 | 001 | Rediseño visual POS, ergonomía táctil y blindaje operativo | 1 | implementada | [001-pos-visual-redesign](../specs/001-pos-visual-redesign/spec.md) |
 | 002 | Cambio de medio de pago y alertas visuales de stock | 1 | implementada | [002-payment-edit-stock-alerts](../specs/002-payment-edit-stock-alerts/spec.md) |
-| 003 | Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2 | 1 | aprobada | [003-order-edits-and-point-fees](../specs/003-order-edits-and-point-fees/spec.md) |
+| 003 | Modificación unificada de pedidos, fila compacta de acciones y comisiones Point Smart 2 | 1 | implementada | [003-order-edits-and-point-fees](../specs/003-order-edits-and-point-fees/spec.md) |
 
 ## Fuera de alcance del producto
 - Sincronización multi-dispositivo en tiempo real o cuentas de usuario en la nube.
