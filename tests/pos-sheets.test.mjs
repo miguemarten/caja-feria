@@ -17,6 +17,14 @@ import {
   createPaymentEditSheet,
   selectPaymentEditMethod,
   resolvePaymentEditReturn,
+  openOrderLineSwap,
+  closeOrderLineSwap,
+  selectOrderSwapCandidate,
+  setOrderSwapQty,
+  commitOrderLineSwap,
+  createCloseDaySheet,
+  updateCloseDayPointRow,
+  validateCloseDaySubmission,
 } from '../src/pos-sheets.mjs';
 
 test('RF-001.11: creates unified order and checkout sheet view and keeps panel open while items remain', () => {
@@ -196,4 +204,154 @@ test('RF-002.11: returns to updated or intact sale-success when opened from ther
   const fromOrders = createPaymentEditSheet(sale, null);
   assert.equal(resolvePaymentEditReturn(fromOrders, updatedSale), null);
   assert.equal(resolvePaymentEditReturn(fromOrders, null), null);
+});
+
+// --- Spec 003 T3: Controladores del panel unificado de pedido y cierre Point Smart 2 ---
+
+test('RF-003.2, RF-003.3: blocks unified edit sheet on voided sales and builds integrated void-sale confirm sheet with reason input', () => {
+  assert.equal(
+    createPaymentEditSheet({
+      id: 's-void',
+      num: 8,
+      method: 'cash',
+      subtotal: 2000,
+      total: 2000,
+      voided: true,
+      lines: [{ type: 'product', refId: 'p1', name: 'Empanada', unitPrice: 2000, qty: 1 }],
+    }),
+    null,
+  );
+  const voidSheet = createConfirmSheet('void-sale', { id: 's-ok', num: 9, total: 2000 });
+  assert.equal(voidSheet.kind, 'void-sale');
+  assert.equal(voidSheet.hasReasonInput, true);
+  assert.equal(normalizeVoidReason('  cliente desistió  '), 'cliente desistió');
+});
+
+test('RF-003.6, RF-003.10, RF-003.11: manages unified order edit draft lines, 1-unit and N-unit swaps, and preserves draftLines when switching payment method', () => {
+  const sale = {
+    id: 'sale-12',
+    num: 12,
+    method: 'cash',
+    subtotal: 4000,
+    discount: 0,
+    courtesyValue: 0,
+    total: 4000,
+    received: 5000,
+    change: 1000,
+    voided: false,
+    lines: [
+      { type: 'product', refId: 'p1', name: 'Queso', unitPrice: 2000, qty: 2 },
+    ],
+  };
+  let sheet = createPaymentEditSheet(sale);
+  assert.equal(sheet.kind, 'edit-payment');
+  assert.equal(sheet.activeLineIndex, null);
+  assert.equal(sheet.draftLines.length, 1);
+  assert.notEqual(sheet.draftLines, sale.lines);
+  assert.equal(sheet.preview.unchanged, true);
+
+  // Abrir selector sobre la línea 0 y cambiar 1 unidad por Mechada (cantidad inicial 1, tope 2).
+  sheet = openOrderLineSwap(sheet, 0);
+  assert.equal(sheet.activeLineIndex, 0);
+  assert.equal(sheet.selectedCandidateKey, null);
+  assert.equal(sheet.selectedQty, 1);
+
+  sheet = selectOrderSwapCandidate(sheet, 'product:p2', 2);
+  assert.equal(sheet.selectedCandidateKey, 'product:p2');
+  assert.equal(sheet.selectedQty, 1);
+
+  // Acota cantidad fuera de rango.
+  sheet = setOrderSwapQty(sheet, 5, 2);
+  assert.equal(sheet.selectedQty, 2);
+  sheet = setOrderSwapQty(sheet, 0, 2);
+  assert.equal(sheet.selectedQty, 1);
+
+  const candP2 = { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000 };
+  const swapped = commitOrderLineSwap(sheet, {
+    sale,
+    candidate: candP2,
+    qty: 1,
+    dayRemainingByProduct: { p1: 5, p2: 3 },
+  });
+  assert.equal(swapped.ok, true);
+  sheet = swapped.sheet;
+  assert.equal(sheet.activeLineIndex, null);
+  assert.equal(sheet.preview.linesChanged, true);
+  assert.equal(sheet.preview.paymentChanged, false);
+  assert.equal(sheet.draftLines.length, 2);
+
+  // Al cambiar después el medio de pago, selectPaymentEditMethod conserva draftLines ya editadas.
+  sheet = selectPaymentEditMethod(sheet, sale, 'transfer');
+  assert.equal(sheet.selectedMethod, 'transfer');
+  assert.equal(sheet.preview.linesChanged, true);
+  assert.equal(sheet.preview.paymentChanged, true);
+  assert.equal(sheet.preview.nextSale.lines.length, 2);
+  assert.equal(sheet.preview.nextSale.method, 'transfer');
+
+  // closeOrderLineSwap vuelve sin alterar draftLines.
+  const openedAgain = openOrderLineSwap(sheet, 0);
+  const closed = closeOrderLineSwap(openedAgain);
+  assert.equal(closed.activeLineIndex, null);
+  assert.deepEqual(closed.draftLines, sheet.draftLines);
+});
+
+test('RF-003.15, RF-003.16: discards uncommitted line/payment edits on cancel and returns contextually to Venta registrada or Pedidos', () => {
+  const sale = {
+    id: 'sale-20',
+    num: 20,
+    method: 'cash',
+    subtotal: 2000,
+    discount: 0,
+    courtesyValue: 0,
+    total: 2000,
+    received: 2000,
+    change: 0,
+    voided: false,
+    lines: [{ type: 'product', refId: 'p1', name: 'Queso', unitPrice: 2000, qty: 1 }],
+  };
+  const fromSuccess = createPaymentEditSheet(sale, { kind: 'sale-success', sale });
+  const modifiedDraft = selectPaymentEditMethod(fromSuccess, sale, 'card');
+  assert.equal(modifiedDraft.selectedMethod, 'card');
+
+  // Cancelar descarta el borrador y regresa a sale-success intacto.
+  const cancelledFromSuccess = resolvePaymentEditReturn(modifiedDraft, null);
+  assert.deepEqual(cancelledFromSuccess, { kind: 'sale-success', sale });
+  assert.equal(sale.method, 'cash');
+
+  // Confirmar desde sale-success regresa con la venta actualizada; desde Pedidos cierra.
+  const updated = { ...sale, method: 'card', received: null, change: null };
+  assert.deepEqual(resolvePaymentEditReturn(modifiedDraft, updated), { kind: 'sale-success', sale: updated });
+  const fromOrders = createPaymentEditSheet(sale, null);
+  assert.equal(resolvePaymentEditReturn(fromOrders, updated), null);
+  assert.equal(resolvePaymentEditReturn(fromOrders, null), null);
+});
+
+test('RF-003.24, RF-003.25: builds close-day sheet with Point rows, validates missing txCount before no-count confirm, and preserves Point inputs across nested confirm cancel', () => {
+  const subtypes = [
+    { id: 'debit', name: 'Débito', ratePct: 1.5, fixedFee: 0, plusVat: false },
+    { id: 'credit', name: 'Crédito', ratePct: 2.9, fixedFee: 50, plusVat: true },
+  ];
+  let closeSheet = createCloseDaySheet({ dayKey: '2026-12-17', configuredSubtypes: subtypes });
+  assert.equal(closeSheet.kind, 'close-day-form');
+  assert.equal(closeSheet.pointRows.length, 2);
+
+  // Ingresar monto en Crédito (costo fijo > 0) sin txCount y con efectivo contado vacío:
+  // validateCloseDaySubmission debe bloquear ANTES de pedir confirmación de cierre sin conteo.
+  closeSheet = updateCloseDayPointRow(closeSheet, 1, { amountRaw: '20000' });
+  const blocked = validateCloseDaySubmission(closeSheet, 20000);
+  assert.equal(blocked.ok, false);
+
+  // Al completar txCount, ya pasa la validación y detecta que falta conteo de caja;
+  // al cancelar esa confirmación anidada conserva intactos los datos de Point Smart 2.
+  closeSheet = updateCloseDayPointRow(closeSheet, 1, { txCountRaw: '2' });
+  const ready = validateCloseDaySubmission(closeSheet, 20000);
+  assert.equal(ready.ok, true);
+  assert.equal(ready.needsConfirmNoCount, true);
+  assert.equal(ready.evaluation.declaredTotal, 20000);
+
+  const nested = openNestedConfirm(closeSheet, createConfirmSheet('close-without-count', { day: '2026-12-17' }));
+  const restored = cancelSheet(nested);
+  assert.equal(restored.kind, 'close-day-form');
+  assert.equal(restored.pointRows[1].amountRaw, '20000');
+  assert.equal(restored.pointRows[1].txCountRaw, '2');
 });

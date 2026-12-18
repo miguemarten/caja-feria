@@ -10,6 +10,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+### Agregado
+- Panel unificado de modificación de pedidos (desde `Pedidos` y `Venta registrada`) que, además de cambiar el medio de pago, permite intercambiar `1` o más unidades de cualquier producto o combo por otro ítem visible de igual precio unitario (`> $0`) con stock disponible, descontando e integrando el stock del día automáticamente sin alterar el total, número ni metadatos del pedido.
+- Configuración en `Ajustes` de `1` a `8` subtipos de tarjeta para Point Smart 2 (`Débito`, `Crédito` y `Prepago / QR` iniciales) con porcentaje de comisión (`0..100%` hasta 2 decimales), costo fijo entero por transacción y opción `+ IVA 19%`, conservada en respaldos JSON.
+- Sección opcional de resumen diario Point Smart 2 en `Arqueo y cierre` que calcula en tiempo real la comisión por subtipo, comisión total, abono neto MP y ganancia real del día, valida `N° de ventas` cuando hay costo fijo `> $0` antes de confirmar cierres sin efectivo contado, advierte si el monto declarado difiere de `Tarjeta MP` sin bloquear el cierre, guarda su instantánea inmutable al cerrar sin alterar el efectivo esperado y precarga sus datos al reabrir un día.
+- Desglose de `Comisión Point Smart 2`, `Abono neto MP` y `Ganancia real` (`ventas netas − gastos − comisión MP`) en `Reportes` (por día y toda la feria) y en las hojas `Resumen` y `Por día` al exportar a Excel (`.xlsx`).
+
+### Cambiado
+- Fila única compacta en cada tarjeta no anulada de `Pedidos`: botón principal ancho `"Entregado"` / `"Volver a pendiente"`, botón compacto solo con ícono de edición y botón compacto solo con ícono de papelera para anular con confirmación.
+- Actualización del Service Worker `sw.js` a caché `caja-feria-v5`.
+
 ## [0.3.0] - 2026-12-16
 
 ### Agregado

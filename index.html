@@ -26,6 +26,7 @@ import { icon } from './src/icons.mjs';
 import {
   THEMES,
   DEFAULT_LOW_STOCK_THRESHOLD,
+  MAX_POINT_SUBTYPES,
   headerTitle,
   normalizeEventName,
   normalizeTheme,
@@ -45,6 +46,12 @@ import {
   selectQuickCash,
   inputManualCash,
   applySalePaymentChange,
+  applySaleModification,
+  listEquivalentCandidates,
+  normalizeStoredPointSubtypes,
+  validatePointSubtypesInput,
+  evaluatePointSummaryDraft,
+  summarizePointForDays,
   getProductTileStockAlert,
   getComboTileStockAlert,
   getCashDayStockAlert,
@@ -66,6 +73,14 @@ import {
   createPaymentEditSheet,
   selectPaymentEditMethod,
   resolvePaymentEditReturn,
+  openOrderLineSwap,
+  closeOrderLineSwap,
+  selectOrderSwapCandidate,
+  setOrderSwapQty,
+  commitOrderLineSwap,
+  createCloseDaySheet,
+  updateCloseDayPointRow,
+  validateCloseDaySubmission,
 } from './src/pos-sheets.mjs';
 
 // ====== Constantes y estado ======
@@ -121,7 +136,7 @@ function save() {
 let state = load();
 let cart = []; // [{type:'product'|'combo', refId, qty}]
 let pendingRestore = null;
-const ui = { tab: 'sell', ordersFilter: 'pending', reportScope: null, co: null, sheet: null };
+const ui = { tab: 'sell', ordersFilter: 'pending', reportScope: null, co: null, sheet: null, pointSubtypesDraft: null };
 
 function applyThemeAndHeader() {
   const theme = normalizeTheme(state.settings?.theme);
@@ -172,6 +187,17 @@ function remaining(pid, sold) {
   if (start === null || start === undefined || start === '') return null;
   return start - ((sold || soldUnits(state.currentDay))[pid] || 0);
 }
+function dayRemainingMap(dayKey) {
+  const map = Object.create(null);
+  const d = dayKey ? state.days[dayKey] : null;
+  if (!d) return map;
+  const sold = soldUnits(dayKey);
+  for (const p of state.products) {
+    const start = d.stock?.[p.id];
+    map[p.id] = (start === null || start === undefined || start === '') ? null : start - (sold[p.id] || 0);
+  }
+  return map;
+}
 function canAdd(type, id, n = 1) {
   const sold = soldUnits(state.currentDay), inCart = cartUnits();
   for (const [pid, q] of expandUnits(type, id, n)) {
@@ -217,7 +243,11 @@ function summarize(dayKeys) {
     r.expenses += e.amount; if (e.method === 'cash') r.expensesCash += e.amount;
   }
   r.avg = r.count ? r.net / r.count : 0;
-  r.profit = r.net - r.expenses;
+  const pt = summarizePointForDays(state.days, dayKeys || null);
+  r.pointDeclared = pt.pointDeclared;
+  r.pointFee = pt.pointFee;
+  r.pointNetPayout = pt.pointNetPayout;
+  r.profit = r.net - r.expenses - r.pointFee;
   return r;
 }
 function expectedCash(dayKey) {
@@ -467,7 +497,7 @@ function saleCard(s, actions = true) {
     <div class="order-meta small muted"><span>${timeStr(s.ts)} · ${fmt(s.total)}${s.note ? ' · ' + esc(s.note) : ''}</span>${isPending ? `<span class="order-elapsed">${esc(formatElapsedMinutes(s.ts))}</span>` : ''}</div>
     <div style="margin-top:6px"><span class="tag ${esc(sm)}">${esc(METHODS[sm])}</span>${s.discount ? `<span class="tag">Desc. ${fmt(s.discount)}</span>` : ''}${s.voided ? `<span class="tag void">Anulada${s.voidReason ? ': ' + esc(s.voidReason) : ''}</span>` : s.status === 'delivered' ? '<span class="tag">Entregado</span>' : ''}</div>
     </div></div>
-    ${actions && !s.voided ? `<div class="order-actions">${s.status === 'pending' ? `<button type="button" class="btn green sm" data-a="deliver" data-id="${esc(s.id)}">${icon('check', 'ic-svg')} Entregado</button>` : `<button type="button" class="btn ghost sm" data-a="undeliver" data-id="${esc(s.id)}">${icon('undo', 'ic-svg')} Volver a pendiente</button>`}<button type="button" class="btn ghost sm" data-a="edit-payment" data-id="${esc(s.id)}">${icon('edit', 'ic-svg')} Cambiar pago</button><button type="button" class="btn danger sm" data-a="void" data-id="${esc(s.id)}">Anular</button></div>` : ''}</div>`;
+    ${actions && !s.voided ? `<div class="order-actions">${s.status === 'pending' ? `<button type="button" class="btn green sm btn-deliver-main" data-a="deliver" data-id="${esc(s.id)}">${icon('check', 'ic-svg')} Entregado</button>` : `<button type="button" class="btn ghost sm btn-deliver-main" data-a="undeliver" data-id="${esc(s.id)}">${icon('undo', 'ic-svg')} Volver a pendiente</button>`}<button type="button" class="btn ghost sm btn-icon-only" aria-label="Modificar pedido #${esc(s.num)}" data-a="edit-payment" data-id="${esc(s.id)}">${icon('edit', 'ic-svg')}</button><button type="button" class="btn danger sm btn-icon-only" aria-label="Anular pedido #${esc(s.num)}" data-a="void" data-id="${esc(s.id)}">${icon('trash', 'ic-svg')}</button></div>` : ''}</div>`;
 }
 function viewOrders() {
   if (!curDay()) return `<div class="card empty">Abre un día de ventas para ver los pedidos.</div>`;
@@ -558,21 +588,26 @@ function viewReports() {
   const methodBars = ['cash', 'transfer', 'card'].map(m => `<div class="bar"><span class="lbl" style="width:96px">${METHODS[m]}</span><div class="track"><div class="fill" style="width:${s.byMethod[m] / maxM * 100}%"></div></div><span class="val">${fmt(s.byMethod[m])}</span></div>`).join('');
   let perDay = '';
   if (scope === 'all') {
-    perDay = `<h2>Por día</h2><div class="card" style="overflow-x:auto"><table><tr><th>Día</th><th class="r">Ventas</th><th class="r">Gastos</th><th class="r">Ganancia</th><th class="r">Arqueo</th></tr>${keys.map(k => {
+    perDay = `<h2>Por día</h2><div class="card" style="overflow-x:auto"><table><tr><th>Día</th><th class="r">Ventas</th><th class="r">Gastos</th><th class="r">Com. MP</th><th class="r">Abono MP</th><th class="r">Ganancia real</th><th class="r">Arqueo</th></tr>${keys.map(k => {
       const x = summarize([k]), d = state.days[k];
-      return `<tr><td>${esc(dayLabel(k))}</td><td class="r">${fmt(x.net)}</td><td class="r">${fmt(x.expenses)}</td><td class="r ${x.profit >= 0 ? 'pos' : 'neg'}">${fmt(x.profit)}</td><td class="r small">${d.closed && d.countedCash !== null && d.countedCash !== undefined ? diffTxt(d.countedCash - d.expectedAtClose) : '—'}</td></tr>`;
+      return `<tr><td>${esc(dayLabel(k))}</td><td class="r">${fmt(x.net)}</td><td class="r">${fmt(x.expenses)}</td><td class="r">${fmt(x.pointFee)}</td><td class="r">${fmt(x.pointNetPayout)}</td><td class="r ${x.profit >= 0 ? 'pos' : 'neg'}">${fmt(x.profit)}</td><td class="r small">${d.closed && d.countedCash !== null && d.countedCash !== undefined ? diffTxt(d.countedCash - d.expectedAtClose) : '—'}</td></tr>`;
     }).join('')}</table></div>`;
   }
   return `${tabs}
     <div class="stats">
       <div class="stat hl"><div class="l">Ventas netas</div><div class="v">${fmt(s.net)}</div></div>
-      <div class="stat"><div class="l">Ganancia (ventas − gastos)</div><div class="v ${s.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.profit)}</div></div>
+      <div class="stat"><div class="l">Ganancia real (ventas − gastos − com. MP)</div><div class="v ${s.profit >= 0 ? 'pos' : 'neg'}">${fmt(s.profit)}</div></div>
       <div class="stat"><div class="l">N° ventas</div><div class="v">${s.count}</div></div>
       <div class="stat"><div class="l">Ticket promedio</div><div class="v">${fmt(s.avg)}</div></div>
       <div class="stat"><div class="l">Gastos</div><div class="v">${fmt(s.expenses)}</div></div>
+      <div class="stat"><div class="l">Comisión Point Smart 2</div><div class="v">${fmt(s.pointFee)}</div></div>
+      <div class="stat"><div class="l">Abono neto MP</div><div class="v">${fmt(s.pointNetPayout)}</div></div>
       <div class="stat"><div class="l">Producto estrella</div><div class="v" style="font-size:15px">${items[0] ? esc(items[0][0]) : '—'}</div></div>
     </div>
-    <h2>Por medio de pago</h2><div class="card">${methodBars}</div>
+    <h2>Por medio de pago</h2><div class="card">${methodBars}
+      <div class="kv" style="margin-top:8px;border-top:1px dashed var(--line);padding-top:8px"><span>Comisión Point Smart 2</span><b class="tabular neg">${fmt(s.pointFee)}</b></div>
+      <div class="kv"><span>Abono neto MP</span><b class="tabular">${fmt(s.pointNetPayout)}</b></div>
+    </div>
     <h2>Ítems vendidos</h2><div class="card"><table><tr><th>Ítem</th><th class="r">Cant.</th><th class="r">Monto</th></tr>${items.map(([n, v]) => `<tr><td>${esc(n)}</td><td class="r">${esc(v.units)}</td><td class="r">${fmt(v.amount)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Sin ventas</td></tr>'}</table></div>
     <h2>Unidades por producto <span class="small muted">(incluye combos)</span></h2><div class="card"><table>${units.map(([n, q]) => `<tr><td>${esc(n)}</td><td class="r"><b>${esc(q)}</b></td></tr>`).join('') || '<tr><td class="muted">Sin ventas</td></tr>'}</table></div>
     <h2>Ventas por hora</h2><div class="card">${hours.map(h => `<div class="bar"><span class="lbl">${pad(h)}:00</span><div class="track"><div class="fill" style="width:${s.hours[h] / maxH * 100}%"></div></div><span class="val">${fmt(s.hours[h])}</span></div>`).join('') || '<div class="muted">Sin ventas</div>'}</div>
@@ -589,6 +624,7 @@ function viewReports() {
 function viewSettings() {
   const activeTheme = normalizeTheme(state.settings?.theme);
   const currentEventName = state.settings?.eventName ?? 'Feria Navideña';
+  const pointSubtypes = ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes);
   return `<h2>Evento y apariencia</h2>
     <div class="card stack">
       <label class="f" for="ev-name" style="margin-top:0">Nombre del evento o feria (máx. 40 caracteres)</label>
@@ -605,6 +641,28 @@ function viewSettings() {
         <input id="low-stock-threshold" data-raw-num="1" inputmode="numeric" value="${esc(normalizeStoredLowStockThreshold(state.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD))}" placeholder="5">
         <button type="button" class="btn primary sm" data-a="save-low-stock">Guardar</button>
       </div>
+    </div>
+    <div class="row between"><h2>Comisiones Point Smart 2</h2><button type="button" class="btn sm ghost" data-a="add-point-subtype" ${pointSubtypes.length >= MAX_POINT_SUBTYPES ? 'disabled' : ''}>${icon('plus', 'ic-svg')} Subtipo</button></div>
+    <div class="card stack">
+      <p class="small muted" style="margin:0">Configura de 1 a ${MAX_POINT_SUBTYPES} tipos de tarjeta (porcentaje, costo fijo por transacción e IVA 19% sobre la comisión).</p>
+      ${pointSubtypes.map((sub, i) => `<div class="point-subtype-row stack">
+        <div class="row">
+          <input data-ps-field="name" data-i="${i}" maxlength="30" value="${esc(sub.name)}" placeholder="Nombre (ej: Débito)">
+          <button type="button" class="btn sm danger" aria-label="Quitar tipo ${esc(sub.name || String(i + 1))}" data-a="del-point-subtype" data-i="${i}" ${pointSubtypes.length <= 1 ? 'disabled' : ''}>${icon('trash', 'ic-svg')}</button>
+        </div>
+        <div class="point-row-grid">
+          <div>
+            <label class="f" style="margin-top:2px">% Comisión</label>
+            <input data-ps-field="ratePct" data-i="${i}" data-raw-num="1" inputmode="decimal" value="${esc(sub.ratePct)}" placeholder="0">
+          </div>
+          <div>
+            <label class="f" style="margin-top:2px">Costo fijo ($/venta)</label>
+            <input data-ps-field="fixedFee" data-i="${i}" data-raw-num="1" inputmode="numeric" value="${esc(sub.fixedFee)}" placeholder="0">
+          </div>
+        </div>
+        <label class="checkbox-row" style="margin-top:4px"><input type="checkbox" data-ps-field="plusVat" data-i="${i}" ${sub.plusVat ? 'checked' : ''}> Sumar IVA 19% a la comisión</label>
+      </div>`).join('')}
+      <button type="button" class="btn primary block" data-a="save-point-subtypes">Guardar comisiones</button>
     </div>
     <div class="row between"><h2>Productos</h2><button type="button" class="btn sm primary" data-a="edit-product">${icon('plus', 'ic-svg')} Producto</button></div>
     <div class="card">${state.products.map(p => `<div class="line"><div class="grow"><b>${esc(p.name)}</b> ${p.active ? '' : '<span class="tag">oculto</span>'}<div class="small muted">${p.price ? fmt(p.price) : 'Sin precio definido'}</div></div><button type="button" class="btn sm ghost" data-a="edit-product" data-id="${esc(p.id)}">${icon('edit', 'ic-svg')} Editar</button></div>`).join('') || '<div class="muted">Sin productos</div>'}</div>
@@ -641,17 +699,69 @@ function renderSheet() {
           <div class="kv"><span>Medio</span><b>${esc(METHODS[sm])}</b></div>
           ${sm === 'cash' ? `<div class="kv"><span>Recibido</span><b>${fmt(s.received)}</b></div><div class="kv"><span>Vuelto</span><b class="big pos" style="font-size:28px">${fmt(s.change)}</b></div>` : ''}
         </div>
-        <button type="button" class="btn ghost block" data-a="edit-payment" data-id="${esc(s.id)}" style="margin-bottom:8px">${icon('edit', 'ic-svg')} Cambiar medio de pago</button>
+        <button type="button" class="btn ghost block" data-a="edit-payment" data-id="${esc(s.id)}" style="margin-bottom:8px">${icon('edit', 'ic-svg')} Modificar pedido</button>
         <button type="button" class="btn primary block" data-a="close-sheet">Nueva venta</button>
       </div>`);
       break;
     }
     case 'edit-payment': {
+      const s = state.sales.find(x => x.id === sh.saleId);
       const p = sh.preview;
       const next = p?.nextSale;
       const nextMethod = safeMethod(sh.selectedMethod);
       const isCashFromOther = nextMethod === 'cash' && sh.currentMethod !== 'cash';
-      openPanelHtml(`<div class="sheet-head"><h2>Cambiar medio · Pedido #${esc(sh.num)}</h2><button type="button" class="sheet-close" aria-label="Cerrar" data-a="cancel-sheet">${icon('close', 'ic-svg')}</button></div>
+      const draftLines = Array.isArray(sh.draftLines) ? sh.draftLines : [];
+      const activeIdx = Number.isInteger(sh.activeLineIndex) && sh.activeLineIndex >= 0 && sh.activeLineIndex < draftLines.length
+        ? sh.activeLineIndex
+        : null;
+      const activeLine = activeIdx !== null ? draftLines[activeIdx] : null;
+      const candidates = activeLine
+        ? listEquivalentCandidates({
+          sourceLine: activeLine,
+          draftLines,
+          originalLines: sh.originalLines || [],
+          products: state.products,
+          combos: state.combos,
+          dayRemainingByProduct: dayRemainingMap(s?.day),
+        })
+        : [];
+      const pickedCand = sh.selectedCandidateKey ? candidates.find(c => c.key === sh.selectedCandidateKey && !c.exhausted) : null;
+
+      let swapHtml = '';
+      if (activeLine) {
+        swapHtml = `<div class="swap-box">
+          <div class="row between">
+            <b>Cambiar: ${esc(activeLine.qty)}× ${esc(activeLine.name)} (${fmt(activeLine.unitPrice)})</b>
+            <button type="button" class="btn sm ghost" data-a="pe-close-swap">Cerrar</button>
+          </div>
+          ${candidates.length === 0
+            ? '<p class="small muted" style="margin:8px 0 0">Sin alternativas de igual precio</p>'
+            : candidates.map(c => `<button type="button" class="swap-option ${sh.selectedCandidateKey === c.key ? 'on' : ''}" data-a="pe-pick-swap" data-k="${esc(c.key)}" ${c.exhausted ? 'disabled' : ''}>
+                <span>${esc(c.name)} <span class="small muted">(${c.type === 'combo' ? 'Combo' : 'Producto'})</span></span>
+                ${c.exhausted ? '<span class="stock-pill exhausted">AGOTADO</span>' : `<span class="small muted">Máx. ${esc(c.maxSwappable)}</span>`}
+              </button>`).join('')}
+          ${activeLine.qty >= 2 && pickedCand ? `<div class="swap-qty-row">
+            <div><span class="small muted">Cantidad a cambiar</span><div class="small muted">Tope: ${esc(pickedCand.maxSwappable)}</div></div>
+            <div class="qty">
+              <button type="button" aria-label="Menos cantidad" data-a="pe-swap-dec" ${sh.selectedQty <= 1 ? 'disabled' : ''}>${icon('minus', 'ic-svg')}</button>
+              <b class="tabular" data-raw-num="1" style="min-width:24px;text-align:center">${esc(sh.selectedQty)}</b>
+              <button type="button" aria-label="Más cantidad" data-a="pe-swap-inc" ${sh.selectedQty >= pickedCand.maxSwappable ? 'disabled' : ''}>${icon('plus', 'ic-svg')}</button>
+            </div>
+            <button type="button" class="btn primary sm" data-a="pe-apply-swap">Aplicar cambio</button>
+          </div>` : ''}
+        </div>`;
+      }
+
+      openPanelHtml(`<div class="sheet-head"><h2>Modificar · Pedido #${esc(sh.num)}</h2><button type="button" class="sheet-close" aria-label="Cerrar" data-a="cancel-sheet">${icon('close', 'ic-svg')}</button></div>
+        <h3>Productos del pedido</h3>
+        <div class="card">${draftLines.length
+          ? draftLines.map((l, i) => `<div class="line">
+              <div class="grow"><b>${esc(l.qty)}× ${esc(l.name)}</b><div class="small muted">${fmt(l.unitPrice)} c/u</div></div>
+              <button type="button" class="btn sm ghost" data-a="pe-open-swap" data-i="${i}" ${activeIdx === i ? 'disabled' : ''}>Cambiar</button>
+            </div>`).join('')
+          : '<div class="small muted">Sin líneas registradas.</div>'}</div>
+        ${swapHtml}
+        <h3>Medio de pago</h3>
         <div class="seg">${Object.entries(METHODS).map(([k, l]) => `<button type="button" class="${sh.selectedMethod === k ? 'on' : ''}" data-a="pe-method" data-k="${esc(k)}">${icon(METHOD_ICONS[k], 'ic-svg')} ${esc(l)}</button>`).join('')}</div>
         <div class="card" style="margin-top:12px">
           <div class="kv"><span>Medio actual</span><b>${esc(METHODS[safeMethod(sh.currentMethod)])}</b></div>
@@ -664,7 +774,7 @@ function renderSheet() {
         ${isCashFromOther ? `<p class="small muted">Al cambiar a Efectivo se registra pago exacto (vuelto $0).</p>` : ''}
         <div class="row" style="margin-top:14px">
           <button type="button" class="btn ghost" style="flex:1" data-a="cancel-sheet">Cancelar</button>
-          <button type="button" class="btn primary" style="flex:1" data-a="pe-save">Guardar cambio</button>
+          <button type="button" class="btn primary" style="flex:1" data-a="pe-save">Guardar cambios</button>
         </div>`);
       break;
     }
@@ -684,6 +794,7 @@ function renderSheet() {
       const k = state.currentDay, s = summarize([k]), exp = expectedCash(k);
       const rawVal = sh.countedRaw || '';
       const countedNum = rawVal.trim() ? money(rawVal) : null;
+      const pointRows = Array.isArray(sh.pointRows) ? sh.pointRows : [];
       openPanelHtml(`<div class="sheet-head"><h2>Arqueo y cierre · ${esc(dayLabel(k))}</h2><button type="button" class="sheet-close" aria-label="Cerrar" data-a="close-sheet">${icon('close', 'ic-svg')}</button></div>
         ${s.pending ? `<div class="confirm-box">${icon('warning', 'ic-svg')}<span>Hay ${esc(s.pending)} pedido(s) sin marcar como entregados.</span></div>` : ''}
         <div class="card">
@@ -699,8 +810,33 @@ function renderSheet() {
           <div class="kv"><span>Transferencias (${esc(s.countByMethod.transfer)})</span><b>${fmt(s.byMethod.transfer)}</b></div>
           <div class="kv"><span>Tarjeta Mercado Pago (${esc(s.countByMethod.card)})</span><b>${fmt(s.byMethod.card)}</b></div>
           <div class="kv"><span>Total vendido del día</span><b>${fmt(s.net)}</b></div></div>
-        <button type="button" class="btn primary block" data-a="do-close-day">Cerrar día</button>
+        <h3>Point Smart 2 · Comisiones (opcional)</h3>
+        <div class="card">
+          <div class="small muted" style="margin-bottom:6px">Referencia Tarjeta MP en app: <b class="tabular">${fmt(s.byMethod.card)}</b> (${esc(s.countByMethod.card)} venta(s))</div>
+          ${pointRows.map((row, i) => `<div class="point-row">
+            <div class="row between">
+              <b>${esc(row.name)}${row.historical ? ' <span class="tag">histórico</span>' : ''}</b>
+              <span class="small muted">${esc(row.ratePct)}%${row.fixedFee > 0 ? ` + ${fmt(row.fixedFee)}/venta` : ''}${row.plusVat ? ' + IVA' : ''}</span>
+            </div>
+            <div class="point-row-grid">
+              <div>
+                <label class="f" style="margin-top:4px">Monto vendido</label>
+                <input data-ps-close="amount" data-i="${i}" inputmode="numeric" placeholder="$0" value="${row.amountRaw ? fmt(money(row.amountRaw)) : ''}">
+              </div>
+              ${row.fixedFee > 0 ? `<div>
+                <label class="f" style="margin-top:4px">N° ventas</label>
+                <input data-ps-close="txCount" data-i="${i}" data-raw-num="1" inputmode="numeric" placeholder="0" value="${esc(row.txCountRaw || '')}">
+              </div>` : `<div style="display:flex;align-items:flex-end;justify-content:flex-end;padding-bottom:10px">
+                <span class="small muted">Sin costo fijo</span>
+              </div>`}
+            </div>
+            <div class="kv" style="padding:6px 0 0;border:0"><span class="small muted">Comisión estimada</span><b class="tabular small" id="cd-ps-fee-${i}">$0</b></div>
+          </div>`).join('')}
+        </div>
+        <div class="point-summary" id="cd-ps-summary"></div>
+        <button type="button" class="btn primary block" style="margin-top:12px" data-a="do-close-day">Cerrar día</button>
         <p class="small muted">Puedes reabrir el día desde Caja si te equivocas.</p>`);
+      syncCloseDayPointDom(k, s);
       $('#cd-counted').addEventListener('input', e => {
         const v = money(e.target.value); e.target.value = v ? fmt(v) : '';
         ui.sheet.countedRaw = e.target.value;
@@ -913,17 +1049,18 @@ function reportSheets() {
   const keys = Object.keys(state.days).sort();
   const all = summarize(null);
   const resumen = [['Resumen feria', ''],
-    ['Ventas netas', M(all.net)], ['Gastos', M(all.expenses)], ['Ganancia', M(all.profit)],
+    ['Ventas netas', M(all.net)], ['Gastos', M(all.expenses)], ['Comisión Point Smart 2', M(all.pointFee)],
+    ['Abono neto MP', M(all.pointNetPayout)], ['Ganancia real', M(all.profit)],
     ['N° ventas', all.count], ['Ticket promedio', M(all.avg)],
     ['Efectivo', M(all.byMethod.cash)], ['Transferencia', M(all.byMethod.transfer)], ['Tarjeta MP', M(all.byMethod.card)],
     ['Venta bruta', M(all.gross)], ['Descuentos', M(all.discounts)], ['Cortesías (valor)', M(all.courtesy)],
     ['Ventas anuladas (n°)', all.voidedCount], ['Ventas anuladas ($)', M(all.voidedAmount)], ['Exportado', dateTimeStr(Date.now())]];
-  const porDia = [['Día', 'Ventas netas', 'N° ventas', 'Efectivo', 'Transferencia', 'Tarjeta MP', 'Descuentos', 'Cortesías', 'Gastos', 'Ganancia', 'Fondo inicial', 'Efectivo esperado', 'Efectivo contado', 'Diferencia arqueo']];
+  const porDia = [['Día', 'Ventas netas', 'N° ventas', 'Efectivo', 'Transferencia', 'Tarjeta MP', 'Descuentos', 'Cortesías', 'Gastos', 'Comisión Point Smart 2', 'Abono neto MP', 'Ganancia real', 'Fondo inicial', 'Efectivo esperado', 'Efectivo contado', 'Diferencia arqueo']];
   for (const k of keys) {
     const s = summarize([k]), d = state.days[k];
     const exp = d.closed && d.expectedAtClose !== undefined ? d.expectedAtClose : expectedCash(k);
     const counted = d.countedCash ?? null;
-    porDia.push([k, M(s.net), s.count, M(s.byMethod.cash), M(s.byMethod.transfer), M(s.byMethod.card), M(s.discounts), M(s.courtesy), M(s.expenses), M(s.profit), M(d.openingCash), M(exp), counted === null ? '' : M(counted), counted === null ? '' : M(counted - exp)]);
+    porDia.push([k, M(s.net), s.count, M(s.byMethod.cash), M(s.byMethod.transfer), M(s.byMethod.card), M(s.discounts), M(s.courtesy), M(s.expenses), M(s.pointFee), M(s.pointNetPayout), M(s.profit), M(d.openingCash), M(exp), counted === null ? '' : M(counted), counted === null ? '' : M(counted - exp)]);
   }
   const ventas = [['Día', 'Hora', 'Pedido', 'Detalle', 'Subtotal', 'Descuento', 'Total', 'Medio de pago', 'Recibido', 'Vuelto', 'Estado', 'Referencia']];
   const detalle = [['Día', 'Hora', 'Pedido', 'Ítem', 'Tipo', 'Cantidad', 'Precio unitario', 'Monto', 'Medio de pago', 'Anulada']];
@@ -953,7 +1090,48 @@ async function shareOrDownload(blob, filename) {
 }
 function stamp() { const d = new Date(); return `${todayKey()}_${pad(d.getHours())}${pad(d.getMinutes())}`; }
 
-function finalizeCloseDay(k) {
+function syncCloseDayPointDom(dayKey, daySummary) {
+  const sh = ui.sheet;
+  if (!sh || sh.kind !== 'close-day-form') return;
+  const s = daySummary || summarize([dayKey]);
+  const rows = Array.isArray(sh.pointRows) ? sh.pointRows : [];
+  const evalStrict = evaluatePointSummaryDraft(rows, s.byMethod.card);
+  // Previsualiza comisión por fila en vivo aunque aún falte escribir N° de ventas (el bloqueo ocurre al cerrar).
+  const safeRows = evalStrict.ok ? evalStrict.rows : rows.map(r => {
+    const amount = money(r.amountRaw);
+    const txCount = r.fixedFee > 0 ? money(r.txCountRaw) : 0;
+    const rawFee = amount > 0 ? Math.round(((amount * ((Number(r.ratePct) || 0) / 100)) + (r.fixedFee * txCount)) * (r.plusVat ? 1.19 : 1)) : 0;
+    return { ...r, amount, fee: rawFee };
+  });
+
+  safeRows.forEach((row, i) => {
+    const feeEl = $(`#cd-ps-fee-${i}`);
+    if (feeEl) feeEl.textContent = fmt(row.fee || 0);
+  });
+
+  const declared = safeRows.reduce((sum, r) => sum + (r.amount || 0), 0);
+  const totalFee = safeRows.reduce((sum, r) => sum + (r.fee || 0), 0);
+  const netPayout = declared - totalFee;
+  const realProfit = s.net - s.expenses - totalFee;
+  const diff = declared - s.byMethod.card;
+  const mismatchHtml = declared > 0 && diff !== 0
+    ? `<div class="confirm-box" style="margin-top:8px;margin-bottom:0">${icon('warning', 'ic-svg')}<span>El total declarado en Point Smart 2 (${fmt(declared)}) difiere en ${fmt(Math.abs(diff))} de Tarjeta MP en la app (${fmt(s.byMethod.card)}). Puedes cerrar igual si corresponde.</span></div>`
+    : '';
+  const missingTxHtml = !evalStrict.ok
+    ? `<div class="confirm-box" style="margin-top:8px;margin-bottom:0">${icon('warning', 'ic-svg')}<span>${esc(evalStrict.error)}</span></div>`
+    : '';
+
+  const box = $('#cd-ps-summary');
+  if (box) {
+    box.innerHTML = `<div class="kv"><span>Total declarado Point Smart 2</span><b class="tabular">${fmt(declared)}</b></div>
+      <div class="kv"><span>Comisión Point Smart 2</span><b class="tabular neg">${fmt(totalFee)}</b></div>
+      <div class="kv"><span>Abono neto MP</span><b class="tabular">${fmt(netPayout)}</b></div>
+      <div class="kv"><span><b>Ganancia real del día</b></span><b class="tabular ${realProfit >= 0 ? 'pos' : 'neg'}">${fmt(realProfit)}</b></div>
+      ${missingTxHtml}${mismatchHtml}`;
+  }
+}
+
+function finalizeCloseDay(k, pointSnapshot = null) {
   const d = state.days[k];
   const raw = ui.sheet?.kind === 'close-day-form'
     ? ($('#cd-counted')?.value ?? ui.sheet.countedRaw ?? '')
@@ -961,6 +1139,15 @@ function finalizeCloseDay(k) {
   const trimmed = String(raw).trim();
   d.countedCash = trimmed ? money(trimmed) : null;
   d.expectedAtClose = expectedCash(k);
+  if (pointSnapshot) {
+    d.pointSummary = pointSnapshot;
+  } else {
+    const closeSheet = ui.sheet?.kind === 'close-day-form' ? ui.sheet : ui.sheet?.previousSheet;
+    if (closeSheet?.kind === 'close-day-form') {
+      const ev = evaluatePointSummaryDraft(closeSheet.pointRows, summarize([k]).byMethod.card);
+      if (ev.ok) d.pointSummary = ev.snapshot;
+    }
+  }
   d.closed = true;
   d.closedAt = Date.now();
   state.currentDay = null;
@@ -1033,19 +1220,25 @@ const actions = {
     renderSheet();
   },
   'close-day': () => {
-    ui.sheet = { kind: 'close-day-form', countedRaw: '' };
+    ui.sheet = createCloseDaySheet({
+      dayKey: state.currentDay,
+      configuredSubtypes: state.pointSubtypes,
+      previousPointSummary: curDay()?.pointSummary ?? null,
+      countedRaw: '',
+    });
     renderSheet();
   },
   'do-close-day': () => {
     const k = state.currentDay; if (!k) return;
-    const v = $('#cd-counted')?.value.trim() || '';
     if (ui.sheet?.kind === 'close-day-form') ui.sheet.countedRaw = $('#cd-counted')?.value || '';
-    if (!v) {
+    const check = validateCloseDaySubmission(ui.sheet, summarize([k]).byMethod.card);
+    if (!check.ok) return toast(check.error);
+    if (check.needsConfirmNoCount) {
       ui.sheet = openNestedConfirm(ui.sheet, createConfirmSheet('close-without-count', { day: k }));
       renderSheet();
       return;
     }
-    finalizeCloseDay(k);
+    finalizeCloseDay(k, check.evaluation.snapshot);
   },
   'add': el => {
     const t = el.dataset.t, id = el.dataset.id, it = itemOf(t, id);
@@ -1119,10 +1312,119 @@ const actions = {
     ui.sheet = selectPaymentEditMethod(ui.sheet, s, el.dataset.k);
     renderSheet();
   },
+  'pe-open-swap': el => {
+    if (ui.sheet?.kind !== 'edit-payment') return;
+    ui.sheet = openOrderLineSwap(ui.sheet, +el.dataset.i);
+    renderSheet();
+  },
+  'pe-close-swap': () => {
+    if (ui.sheet?.kind !== 'edit-payment') return;
+    ui.sheet = closeOrderLineSwap(ui.sheet);
+    renderSheet();
+  },
+  'pe-pick-swap': el => {
+    const sh = ui.sheet;
+    if (!sh || sh.kind !== 'edit-payment' || sh.activeLineIndex === null) return;
+    const s = state.sales.find(x => x.id === sh.saleId);
+    if (!s) return;
+    const sourceLine = sh.draftLines?.[sh.activeLineIndex];
+    if (!sourceLine) return;
+    const cands = listEquivalentCandidates({
+      sourceLine,
+      draftLines: sh.draftLines,
+      originalLines: sh.originalLines || [],
+      products: state.products,
+      combos: state.combos,
+      dayRemainingByProduct: dayRemainingMap(s.day),
+    });
+    const cand = cands.find(c => c.key === el.dataset.k && !c.exhausted);
+    if (!cand) return;
+    if (sourceLine.qty === 1) {
+      const res = commitOrderLineSwap(sh, {
+        sale: s,
+        candidate: cand,
+        qty: 1,
+        dayRemainingByProduct: dayRemainingMap(s.day),
+        combos: state.combos,
+      });
+      if (!res.ok) return toast(res.error);
+      ui.sheet = res.sheet;
+      renderSheet();
+      return;
+    }
+    ui.sheet = selectOrderSwapCandidate(sh, cand.key, cand.maxSwappable);
+    renderSheet();
+  },
+  'pe-swap-dec': () => {
+    const sh = ui.sheet;
+    if (!sh || sh.kind !== 'edit-payment' || sh.activeLineIndex === null || !sh.selectedCandidateKey) return;
+    const s = state.sales.find(x => x.id === sh.saleId);
+    const sourceLine = sh.draftLines?.[sh.activeLineIndex];
+    if (!s || !sourceLine) return;
+    const cand = listEquivalentCandidates({
+      sourceLine,
+      draftLines: sh.draftLines,
+      originalLines: sh.originalLines || [],
+      products: state.products,
+      combos: state.combos,
+      dayRemainingByProduct: dayRemainingMap(s.day),
+    }).find(c => c.key === sh.selectedCandidateKey && !c.exhausted);
+    if (!cand) return;
+    ui.sheet = setOrderSwapQty(sh, sh.selectedQty - 1, cand.maxSwappable);
+    renderSheet();
+  },
+  'pe-swap-inc': () => {
+    const sh = ui.sheet;
+    if (!sh || sh.kind !== 'edit-payment' || sh.activeLineIndex === null || !sh.selectedCandidateKey) return;
+    const s = state.sales.find(x => x.id === sh.saleId);
+    const sourceLine = sh.draftLines?.[sh.activeLineIndex];
+    if (!s || !sourceLine) return;
+    const cand = listEquivalentCandidates({
+      sourceLine,
+      draftLines: sh.draftLines,
+      originalLines: sh.originalLines || [],
+      products: state.products,
+      combos: state.combos,
+      dayRemainingByProduct: dayRemainingMap(s.day),
+    }).find(c => c.key === sh.selectedCandidateKey && !c.exhausted);
+    if (!cand) return;
+    ui.sheet = setOrderSwapQty(sh, sh.selectedQty + 1, cand.maxSwappable);
+    renderSheet();
+  },
+  'pe-apply-swap': () => {
+    const sh = ui.sheet;
+    if (!sh || sh.kind !== 'edit-payment' || sh.activeLineIndex === null || !sh.selectedCandidateKey) return;
+    const s = state.sales.find(x => x.id === sh.saleId);
+    const sourceLine = sh.draftLines?.[sh.activeLineIndex];
+    if (!s || !sourceLine) return;
+    const dayRem = dayRemainingMap(s.day);
+    const cand = listEquivalentCandidates({
+      sourceLine,
+      draftLines: sh.draftLines,
+      originalLines: sh.originalLines || [],
+      products: state.products,
+      combos: state.combos,
+      dayRemainingByProduct: dayRem,
+    }).find(c => c.key === sh.selectedCandidateKey && !c.exhausted);
+    if (!cand) return toast('Elige una alternativa disponible');
+    const res = commitOrderLineSwap(sh, {
+      sale: s,
+      candidate: cand,
+      qty: sh.selectedQty,
+      dayRemainingByProduct: dayRem,
+      combos: state.combos,
+    });
+    if (!res.ok) return toast(res.error);
+    ui.sheet = res.sheet;
+    renderSheet();
+  },
   'pe-save': () => {
     const sh = ui.sheet;
     if (!sh || sh.kind !== 'edit-payment') return;
-    const res = applySalePaymentChange(state.sales, sh.saleId, sh.selectedMethod);
+    const changedLines = Boolean(sh.preview?.linesChanged);
+    const res = changedLines
+      ? applySaleModification(state.sales, sh.saleId, { nextMethod: sh.selectedMethod, nextLines: sh.draftLines })
+      : applySalePaymentChange(state.sales, sh.saleId, sh.selectedMethod);
     if (!res.ok) return toast(res.error);
     state.sales = res.sales;
     save();
@@ -1134,7 +1436,9 @@ const actions = {
       closeSheet();
     }
     render();
-    toast(`Medio de pago actualizado: ${METHODS[safeMethod(res.sale.method)]}`);
+    toast(changedLines
+      ? `Pedido #${res.sale.num} actualizado`
+      : `Medio de pago actualizado: ${METHODS[safeMethod(res.sale.method)]}`);
   },
   'edit-opening': () => {
     const d = curDay(); if (!d) return;
@@ -1205,6 +1509,32 @@ const actions = {
     save();
     render();
     toast(threshold === 0 ? 'Alerta de pocas unidades desactivada' : `Alerta de pocas unidades en ${threshold}`);
+  },
+  'add-point-subtype': () => {
+    const base = (ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes)).map(x => ({ ...x }));
+    if (base.length >= MAX_POINT_SUBTYPES) return toast(`Máximo ${MAX_POINT_SUBTYPES} tipos de tarjeta`);
+    base.push({ id: uid(), name: '', ratePct: '0', fixedFee: '0', plusVat: false });
+    ui.pointSubtypesDraft = base;
+    render();
+  },
+  'del-point-subtype': el => {
+    const base = (ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes)).map(x => ({ ...x }));
+    if (base.length <= 1) return toast('Debe quedar al menos 1 tipo de tarjeta');
+    const idx = +el.dataset.i;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= base.length) return;
+    base.splice(idx, 1);
+    ui.pointSubtypesDraft = base;
+    render();
+  },
+  'save-point-subtypes': () => {
+    const base = ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes);
+    const check = validatePointSubtypesInput(base, uid);
+    if (!check.ok) return toast(check.error);
+    state.pointSubtypes = check.subtypes;
+    ui.pointSubtypesDraft = null;
+    save();
+    render();
+    toast('Comisiones Point Smart 2 guardadas');
   },
   'edit-product': el => {
     const p = el.dataset.id ? productById(el.dataset.id) : { id: '', name: '', price: 0, active: true };
@@ -1302,6 +1632,7 @@ const actions = {
     if (!pendingRestore) return;
     state = migrateState(pendingRestore, () => createInitialState(uid));
     cart = [];
+    ui.pointSubtypesDraft = null;
     pendingRestore = null;
     save(); closeSheet(); render(); toast('Respaldo restaurado');
   },
@@ -1313,6 +1644,7 @@ const actions = {
     if (!canConfirmFactoryReset($('#reset-word')?.value ?? '')) return;
     state = createInitialState(uid);
     cart = [];
+    ui.pointSubtypesDraft = null;
     save(); closeSheet(); render(); toast('Datos borrados');
   },
 };
@@ -1328,6 +1660,24 @@ document.addEventListener('input', e => {
   if (t.inputMode === 'numeric' && !t.dataset.stock && !t.dataset.ci && !t.dataset.rawNum && t.id !== 'cd-counted' && t.id !== 'co-received') {
     const v = money(t.value);
     t.value = v ? fmt(v) : '';
+  }
+  if (t.dataset.psField) {
+    const base = (ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes)).map(x => ({ ...x }));
+    const idx = +t.dataset.i;
+    if (base[idx]) {
+      base[idx][t.dataset.psField] = t.type === 'checkbox' ? t.checked : t.value;
+      ui.pointSubtypesDraft = base;
+    }
+    return;
+  }
+  if (t.dataset.psClose && ui.sheet?.kind === 'close-day-form') {
+    const idx = +t.dataset.i;
+    const patch = t.dataset.psClose === 'amount'
+      ? { amountRaw: t.value ? String(money(t.value)) : '' }
+      : { txCountRaw: t.value };
+    ui.sheet = updateCloseDayPointRow(ui.sheet, idx, patch);
+    syncCloseDayPointDom(ui.sheet.dayKey || state.currentDay);
+    return;
   }
   if (t.id === 'reset-word' && ui.sheet?.kind === 'reset-confirm') {
     ui.sheet.typedText = t.value;
@@ -1348,6 +1698,18 @@ document.addEventListener('input', e => {
     syncCheckoutDom();
   }
   if (t.id === 'co-note') ui.co.note = t.value;
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.psField === 'plusVat') {
+    const base = (ui.pointSubtypesDraft || normalizeStoredPointSubtypes(state.pointSubtypes)).map(x => ({ ...x }));
+    const idx = +t.dataset.i;
+    if (base[idx]) {
+      base[idx].plusVat = Boolean(t.checked);
+      ui.pointSubtypesDraft = base;
+    }
+  }
 });
 
 $('#importFile').addEventListener('change', async e => {

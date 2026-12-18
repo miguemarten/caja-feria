@@ -31,6 +31,20 @@ import {
   getProductTileStockAlert,
   getComboTileStockAlert,
   getCashDayStockAlert,
+  computeMaxSwappableUnits,
+  listEquivalentCandidates,
+  applyDraftLineSwap,
+  previewSaleModification,
+  applySaleModification,
+  DEFAULT_POINT_SUBTYPES,
+  createDefaultPointSubtypes,
+  validatePointSubtypesInput,
+  normalizeStoredPointSubtypes,
+  calculatePointSubtypeFee,
+  sanitizeStoredPointSummary,
+  buildCloseDayPointRows,
+  evaluatePointSummaryDraft,
+  summarizePointForDays,
 } from '../src/pos-domain.mjs';
 
 test('RF-001.1: shows Feria Navideña when no previous event setting exists', () => {
@@ -742,4 +756,530 @@ test('RF-002.28, RF-002.29, RNF-002.1: computes Cash Stock del día alert levels
   assert.deepEqual(getCashDayStockAlert(5, 5), { level: 'low', badgeText: 'Stock bajo' });
   assert.deepEqual(getCashDayStockAlert(6, 5), { level: 'normal', badgeText: '' });
   assert.deepEqual(getCashDayStockAlert(2, 0), { level: 'normal', badgeText: '' });
+});
+
+// --- Spec 003 T1: Intercambio por precio equivalente y modificación atómica de ventas ---
+
+test('RF-003.2: rejects sale modification preview and application on voided or invalid sales', () => {
+  const voidedSale = {
+    id: 's-void',
+    num: 3,
+    method: 'cash',
+    subtotal: 2000,
+    discount: 0,
+    courtesyValue: 0,
+    total: 2000,
+    received: 2000,
+    change: 0,
+    voided: true,
+    lines: [{ type: 'product', refId: 'p1', name: 'Empanada de queso', unitPrice: 2000, qty: 1 }],
+  };
+
+  assert.equal(previewSaleModification(null).ok, false);
+  assert.equal(previewSaleModification(voidedSale, { nextMethod: 'transfer' }).ok, false);
+
+  const sales = [voidedSale];
+  const applied = applySaleModification(sales, 's-void', { nextMethod: 'transfer' });
+  assert.equal(applied.ok, false);
+  assert.equal(applied.sales[0].method, 'cash');
+  assert.notEqual(applied.sales, sales);
+
+  const missing = applySaleModification(sales, 'nope', { nextMethod: 'card' });
+  assert.equal(missing.ok, false);
+});
+
+test('RF-003.7, RF-003.8: lists only visible products and combos with identical unit price > 0 excluding source item, or empty when none exist', () => {
+  const products = [
+    { id: 'p1', name: 'Empanada de queso', price: 2000, active: true },
+    { id: 'p2', name: 'Empanada de mechada', price: 2000, active: true },
+    { id: 'p3', name: 'Empanada oculta', price: 2000, active: false },
+    { id: 'p4', name: 'Bebida', price: 1500, active: true },
+    { id: 'p5', name: 'Salsa gratis', price: 0, active: true },
+  ];
+  const combos = [
+    { id: 'c1', name: '2 Sopaipillas + Bebida', price: 2000, active: true, items: [{ productId: 'p6', qty: 2 }] },
+    { id: 'c2', name: 'Combo oculto', price: 2000, active: false, items: [{ productId: 'p6', qty: 2 }] },
+  ];
+  const sourceLine = { type: 'product', refId: 'p1', name: 'Empanada de queso', unitPrice: 2000, qty: 1 };
+  const candidates = listEquivalentCandidates({
+    sourceLine,
+    draftLines: [sourceLine],
+    originalLines: [sourceLine],
+    products,
+    combos,
+    dayRemainingByProduct: { p1: 5, p2: 3, p6: 4 },
+  });
+
+  assert.deepEqual(
+    candidates.map(c => ({ key: c.key, type: c.type, refId: c.refId, maxSwappable: c.maxSwappable, exhausted: c.exhausted })),
+    [
+      { key: 'product:p2', type: 'product', refId: 'p2', maxSwappable: 1, exhausted: false },
+      { key: 'combo:c1', type: 'combo', refId: 'c1', maxSwappable: 1, exhausted: false },
+    ],
+  );
+  assert.deepEqual(candidates[1].items, [{ productId: 'p6', qty: 2 }]);
+
+  const noAlternatives = listEquivalentCandidates({
+    sourceLine: { type: 'product', refId: 'p4', name: 'Bebida', unitPrice: 1500, qty: 1 },
+    draftLines: [{ type: 'product', refId: 'p4', name: 'Bebida', unitPrice: 1500, qty: 1 }],
+    originalLines: [{ type: 'product', refId: 'p4', name: 'Bebida', unitPrice: 1500, qty: 1 }],
+    products,
+    combos,
+    dayRemainingByProduct: {},
+  });
+  assert.deepEqual(noAlternatives, []);
+
+  // Precio $0 en la línea origen no ofrece candidatos aunque existan ítems con precio $0.
+  const zeroLine = listEquivalentCandidates({
+    sourceLine: { type: 'product', refId: 'p5', name: 'Salsa gratis', unitPrice: 0, qty: 1 },
+    draftLines: [{ type: 'product', refId: 'p5', name: 'Salsa gratis', unitPrice: 0, qty: 1 }],
+    originalLines: [{ type: 'product', refId: 'p5', name: 'Salsa gratis', unitPrice: 0, qty: 1 }],
+    products: [...products, { id: 'p7', name: 'Otra gratis', price: 0, active: true }],
+    combos: [],
+    dayRemainingByProduct: {},
+  });
+  assert.deepEqual(zeroLine, []);
+});
+
+test('RF-003.9, RF-003.11: computes max swappable units releasing source ingredients (including shared combo ingredients) and marks <= 0 or negative stock as exhausted', () => {
+  const combos = [
+    {
+      id: 'cA',
+      name: 'Combo A (Emp + Bebida)',
+      price: 3000,
+      active: true,
+      items: [{ productId: 'emp', qty: 1 }, { productId: 'beb', qty: 1 }],
+    },
+    {
+      id: 'cB',
+      name: 'Combo B (3 Sop + Bebida)',
+      price: 3000,
+      active: true,
+      items: [{ productId: 'sop', qty: 3 }, { productId: 'beb', qty: 1 }],
+    },
+  ];
+
+  // Caso compartido: la última Bebida (dayRemaining: 0) está dentro de Combo A; al cambiar a Combo B se libera y alcanza para 1.
+  const comboALine = {
+    type: 'combo',
+    refId: 'cA',
+    name: 'Combo A (Emp + Bebida)',
+    unitPrice: 3000,
+    qty: 1,
+    items: [{ productId: 'emp', qty: 1 }, { productId: 'beb', qty: 1 }],
+  };
+  const sharedSwap = computeMaxSwappableUnits({
+    sourceLine: comboALine,
+    candidate: { type: 'combo', refId: 'cB', unitPrice: 3000, items: combos[1].items },
+    draftLines: [comboALine],
+    originalLines: [comboALine],
+    dayRemainingByProduct: { emp: 0, beb: 0, sop: 5 },
+    combos,
+  });
+  assert.equal(sharedSwap, 1);
+
+  // Stock negativo manual en Bebida: ni liberando 1 de Combo A alcanza (0 - 2 = -2), queda agotado.
+  const negativeStockSwap = computeMaxSwappableUnits({
+    sourceLine: comboALine,
+    candidate: { type: 'combo', refId: 'cB', unitPrice: 3000, items: combos[1].items },
+    draftLines: [comboALine],
+    originalLines: [comboALine],
+    dayRemainingByProduct: { emp: 0, beb: -2, sop: 10 },
+    combos,
+  });
+  assert.equal(negativeStockSwap, 0);
+
+  // Línea de 3 unidades donde la alternativa solo tiene 2 unidades disponibles y otra está en 0.
+  const multiLine = { type: 'product', refId: 'p1', name: 'Empanada queso', unitPrice: 2000, qty: 3 };
+  const cands = listEquivalentCandidates({
+    sourceLine: multiLine,
+    draftLines: [multiLine],
+    originalLines: [multiLine],
+    products: [
+      { id: 'p1', name: 'Empanada queso', price: 2000, active: true },
+      { id: 'p2', name: 'Empanada mechada', price: 2000, active: true },
+      { id: 'p3', name: 'Empanada camarón', price: 2000, active: true },
+    ],
+    combos: [],
+    dayRemainingByProduct: { p1: 4, p2: 2, p3: 0 },
+  });
+  assert.deepEqual(
+    cands.map(c => ({ refId: c.refId, maxSwappable: c.maxSwappable, exhausted: c.exhausted })),
+    [
+      { refId: 'p2', maxSwappable: 2, exhausted: false },
+      { refId: 'p3', maxSwappable: 0, exhausted: true },
+    ],
+  );
+
+  // Segundo intercambio en el mismo borrador respeta lo ya consumido por draftLines.
+  const draftAfterOne = [
+    { type: 'product', refId: 'p1', name: 'Empanada queso', unitPrice: 2000, qty: 2 },
+    { type: 'product', refId: 'p2', name: 'Empanada mechada', unitPrice: 2000, qty: 1 },
+  ];
+  const remainingSwap = computeMaxSwappableUnits({
+    sourceLine: draftAfterOne[0],
+    candidate: { type: 'product', refId: 'p2', unitPrice: 2000 },
+    draftLines: draftAfterOne,
+    originalLines: [multiLine],
+    dayRemainingByProduct: { p1: 4, p2: 2 },
+  });
+  assert.equal(remainingSwap, 1);
+});
+
+test('RF-003.10, RF-003.12: swaps 1 or N units in draftLines removing depleted source line, consolidating matching destination lines and snapshotting combo items', () => {
+  const original = [
+    { type: 'product', refId: 'p1', name: 'Queso', unitPrice: 2000, qty: 3 },
+  ];
+  const dayRemainingByProduct = { p1: 5, p2: 4, sop: 10 };
+
+  // Cambio parcial de 1 unidad hacia p2: crea nueva línea y deja 2 en p1.
+  const step1 = applyDraftLineSwap({
+    draftLines: original,
+    lineIndex: 0,
+    candidate: { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000 },
+    qty: 1,
+    originalLines: original,
+    dayRemainingByProduct,
+  });
+  assert.equal(step1.ok, true);
+  assert.deepEqual(step1.lines, [
+    { type: 'product', refId: 'p1', name: 'Queso', unitPrice: 2000, qty: 2 },
+    { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000, qty: 1 },
+  ]);
+
+  // Segundo cambio de 1 unidad hacia p2: consolida sumando en la línea existente.
+  const step2 = applyDraftLineSwap({
+    draftLines: step1.lines,
+    lineIndex: 0,
+    candidate: { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000 },
+    qty: 1,
+    originalLines: original,
+    dayRemainingByProduct,
+  });
+  assert.equal(step2.ok, true);
+  assert.deepEqual(step2.lines, [
+    { type: 'product', refId: 'p1', name: 'Queso', unitPrice: 2000, qty: 1 },
+    { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000, qty: 2 },
+  ]);
+
+  // Última unidad hacia combo c1: elimina la línea origen que llega a 0 y clona items del combo.
+  const comboCand = {
+    type: 'combo',
+    refId: 'c1',
+    name: '2 Sopaipillas',
+    unitPrice: 2000,
+    items: [{ productId: 'sop', qty: 2 }],
+  };
+  const step3 = applyDraftLineSwap({
+    draftLines: step2.lines,
+    lineIndex: 0,
+    candidate: comboCand,
+    qty: 1,
+    originalLines: original,
+    dayRemainingByProduct,
+  });
+  assert.equal(step3.ok, true);
+  assert.deepEqual(step3.lines, [
+    { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000, qty: 2 },
+    { type: 'combo', refId: 'c1', name: '2 Sopaipillas', unitPrice: 2000, qty: 1, items: [{ productId: 'sop', qty: 2 }] },
+  ]);
+  assert.notEqual(step3.lines[1].items, comboCand.items);
+
+  // Rechaza exceder stock o precio distinto.
+  assert.equal(
+    applyDraftLineSwap({
+      draftLines: original,
+      lineIndex: 0,
+      candidate: { type: 'product', refId: 'p2', name: 'Mechada', unitPrice: 2000 },
+      qty: 5,
+      originalLines: original,
+      dayRemainingByProduct,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    applyDraftLineSwap({
+      draftLines: original,
+      lineIndex: 0,
+      candidate: { type: 'product', refId: 'pX', name: 'Otro precio', unitPrice: 1500 },
+      qty: 1,
+      originalLines: original,
+      dayRemainingByProduct,
+    }).ok,
+    false,
+  );
+});
+
+test('RF-003.6, RF-003.13, RF-003.14: previews and applies line-only, payment-only and combined atomic sale modifications preserving metadata and subtotal invariant', () => {
+  const baseSale = {
+    id: 'sale-10',
+    num: 10,
+    day: '2026-12-17',
+    ts: 1700000000000,
+    lines: [
+      { type: 'product', refId: 'p1', name: 'Empanada de queso', unitPrice: 2000, qty: 2 },
+    ],
+    subtotal: 4000,
+    discount: 500,
+    courtesyValue: 0,
+    total: 3500,
+    method: 'cash',
+    received: 5000,
+    change: 1500,
+    note: 'Mesa 2',
+    status: 'delivered',
+    deliveredAt: 1700000050000,
+    voided: false,
+  };
+  const swappedLines = [
+    { type: 'product', refId: 'p1', name: 'Empanada de queso', unitPrice: 2000, qty: 1 },
+    { type: 'product', refId: 'p2', name: 'Empanada de mechada', unitPrice: 2000, qty: 1 },
+  ];
+
+  // 1) Solo cambio de ítems conserva intacto efectivo/vuelto, descuento, total y metadatos.
+  const lineOnly = previewSaleModification(baseSale, { nextLines: swappedLines });
+  assert.equal(lineOnly.ok, true);
+  assert.equal(lineOnly.linesChanged, true);
+  assert.equal(lineOnly.paymentChanged, false);
+  assert.equal(lineOnly.unchanged, false);
+  assert.equal(lineOnly.nextSale.num, 10);
+  assert.equal(lineOnly.nextSale.ts, 1700000000000);
+  assert.equal(lineOnly.nextSale.subtotal, 4000);
+  assert.equal(lineOnly.nextSale.discount, 500);
+  assert.equal(lineOnly.nextSale.total, 3500);
+  assert.equal(lineOnly.nextSale.received, 5000);
+  assert.equal(lineOnly.nextSale.change, 1500);
+  assert.equal(lineOnly.nextSale.note, 'Mesa 2');
+  assert.equal(lineOnly.nextSale.status, 'delivered');
+  assert.equal(lineOnly.nextSale.deliveredAt, 1700000050000);
+  assert.deepEqual(lineOnly.nextSale.lines, swappedLines);
+
+  // 2) Cambio combinado atómico (ítems + medio de pago hacia Cortesía).
+  const combined = applySaleModification([baseSale], 'sale-10', {
+    nextMethod: 'courtesy',
+    nextLines: swappedLines,
+  });
+  assert.equal(combined.ok, true);
+  assert.equal(combined.sale.method, 'courtesy');
+  assert.equal(combined.sale.total, 0);
+  assert.equal(combined.sale.discount, 0);
+  assert.equal(combined.sale.courtesyValue, 4000);
+  assert.equal(combined.sale.received, null);
+  assert.equal(combined.sale.change, null);
+  assert.deepEqual(combined.sale.lines, swappedLines);
+
+  // 3) Rechaza alterar el subtotal o dejar líneas vacías.
+  assert.equal(
+    previewSaleModification(baseSale, {
+      nextLines: [{ type: 'product', refId: 'p1', name: 'Empanada', unitPrice: 1500, qty: 2 }],
+    }).ok,
+    false,
+  );
+  assert.equal(previewSaleModification(baseSale, { nextLines: [] }).ok, false);
+
+  // 4) Compatibilidad retroactiva cuando sale.lines es undefined (casos legacy Spec 002).
+  const legacySale = { id: 'leg-1', num: 1, method: 'transfer', subtotal: 3000, discount: 0, total: 3000, voided: false };
+  const legacyMod = previewSaleModification(legacySale, { nextMethod: 'cash' });
+  assert.equal(legacyMod.ok, true);
+  assert.equal(legacyMod.linesChanged, false);
+  assert.equal(legacyMod.paymentChanged, true);
+  assert.equal(legacyMod.nextSale.received, 3000);
+});
+
+// --- Spec 003 T2: Subtipos Point Smart 2, comisiones, reapertura y ganancia real ---
+
+test('RF-003.17, RF-003.21: initializes and resets the 3 default Point Smart 2 subtypes and normalizes missing or invalid backup subtype lists without altering legacy days', () => {
+  assert.deepEqual(
+    DEFAULT_POINT_SUBTYPES.map(s => ({ id: s.id, name: s.name, ratePct: s.ratePct, fixedFee: s.fixedFee, plusVat: s.plusVat })),
+    [
+      { id: 'debit', name: 'Débito', ratePct: 0, fixedFee: 0, plusVat: false },
+      { id: 'credit', name: 'Crédito', ratePct: 0, fixedFee: 0, plusVat: false },
+      { id: 'prepaid', name: 'Prepago / QR', ratePct: 0, fixedFee: 0, plusVat: false },
+    ],
+  );
+
+  const initial = createInitialState(() => 'u-1');
+  assert.deepEqual(initial.pointSubtypes, createDefaultPointSubtypes());
+  assert.deepEqual(initial.settings, { eventName: 'Feria Navideña', theme: 'carmín' });
+
+  for (const invalid of [undefined, null, [], 'bad', [{ name: '' }], [{ id: 'a', name: 'Débito', ratePct: 105, fixedFee: 0, plusVat: false }]]) {
+    assert.deepEqual(normalizeStoredPointSubtypes(invalid), createDefaultPointSubtypes());
+  }
+
+  // Arreglo > 8 o con nombres duplicados cae a los 3 por defecto.
+  const tooMany = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, name: `Tipo ${i}`, ratePct: 1, fixedFee: 0, plusVat: false }));
+  assert.deepEqual(normalizeStoredPointSubtypes(tooMany), createDefaultPointSubtypes());
+
+  const duplicated = [
+    { id: 's1', name: 'Débito', ratePct: 1.5, fixedFee: 0, plusVat: false },
+    { id: 's2', name: 'débito', ratePct: 2.5, fixedFee: 0, plusVat: false },
+  ];
+  assert.deepEqual(normalizeStoredPointSubtypes(duplicated), createDefaultPointSubtypes());
+
+  // Migrar respaldo antiguo sin pointSubtypes ni pointSummary conserva days idéntico.
+  const legacyDays = { '2026-12-14': { date: '2026-12-14', openingCash: 10000, closed: true, countedCash: 25000 } };
+  const migrated = migrateState({ products: [], sales: [], days: legacyDays });
+  assert.deepEqual(migrated.pointSubtypes, createDefaultPointSubtypes());
+  assert.deepEqual(migrated.days, legacyDays);
+  assert.equal(Object.hasOwn(migrated.days['2026-12-14'], 'pointSummary'), false);
+});
+
+test('RF-003.18, RF-003.19: validates and normalizes 1..8 Point Smart 2 subtypes accepting comma/dot decimals and rejects empty, >30 chars, duplicate names, invalid rates or non-integer fixed fees', () => {
+  const valid = validatePointSubtypesInput(
+    [
+      { id: 'debit', name: '  Débito  ', ratePct: '1,49', fixedFee: '0', plusVat: true },
+      { id: '', name: 'Crédito', ratePct: '2.99', fixedFee: '999999', plusVat: false },
+      { id: 'qr', name: 'QR', ratePct: '0', fixedFee: '', plusVat: false },
+    ],
+    () => 'new-id',
+  );
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.subtypes, [
+    { id: 'debit', name: 'Débito', ratePct: 1.49, fixedFee: 0, plusVat: true },
+    { id: 'new-id', name: 'Crédito', ratePct: 2.99, fixedFee: 999999, plusVat: false },
+    { id: 'qr', name: 'QR', ratePct: 0, fixedFee: 0, plusVat: false },
+  ]);
+
+  assert.equal(validatePointSubtypesInput([]).ok, false);
+  const nine = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, name: `T${i}`, ratePct: '1', fixedFee: '0', plusVat: false }));
+  assert.equal(validatePointSubtypesInput(nine).ok, false);
+
+  const invalidCases = [
+    [{ id: 'a', name: '   ', ratePct: '1', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'X'.repeat(31), ratePct: '1', fixedFee: '0', plusVat: false }],
+    [
+      { id: 'a', name: 'Débito', ratePct: '1', fixedFee: '0', plusVat: false },
+      { id: 'b', name: '  débito ', ratePct: '2', fixedFee: '0', plusVat: false },
+    ],
+    [{ id: 'a', name: 'Débito', ratePct: '-1', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '100.01', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1,499', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: 'abc', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '', fixedFee: '0', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '-10', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '10.5', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '10,5', plusVat: false }],
+    [{ id: 'a', name: 'Débito', ratePct: '1.5', fixedFee: '1000000', plusVat: false }],
+  ];
+  for (const list of invalidCases) {
+    assert.equal(validatePointSubtypesInput(list).ok, false);
+  }
+});
+
+test('RF-003.23, RNF-003.3: calculates integer CLP commission per subtype with percentage, per-transaction fixed fee and optional 19% VAT locally', () => {
+  // Monto 0 o vacío siempre da comisión $0 aunque haya costo fijo configurado y txCount.
+  assert.equal(calculatePointSubtypeFee({ amount: 0, txCount: 4, ratePct: 1.49, fixedFee: 50, plusVat: true }), 0);
+  assert.equal(calculatePointSubtypeFee({ amount: -100, txCount: 1, ratePct: 1.49, fixedFee: 50, plusVat: false }), 0);
+
+  // Solo porcentaje sin IVA: 10000 * 1.49% = 149.
+  assert.equal(calculatePointSubtypeFee({ amount: 10000, txCount: 0, ratePct: 1.49, fixedFee: 0, plusVat: false }), 149);
+  // Porcentaje + IVA 19%: round(10000 * 0.0149 * 1.19) = round(177.31) = 177.
+  assert.equal(calculatePointSubtypeFee({ amount: 10000, txCount: 0, ratePct: 1.49, fixedFee: 0, plusVat: true }), 177);
+  // Porcentaje + costo fijo por transacción sin IVA: round(25000 * 0.02 + 50 * 5) = 750.
+  assert.equal(calculatePointSubtypeFee({ amount: 25000, txCount: 5, ratePct: 2, fixedFee: 50, plusVat: false }), 750);
+  // Porcentaje + costo fijo por transacción + IVA 19%: round((25000 * 0.02 + 50 * 5) * 1.19) = round(892.5) = 893.
+  assert.equal(calculatePointSubtypeFee({ amount: 25000, txCount: 5, ratePct: 2, fixedFee: 50, plusVat: true }), 893);
+});
+
+test('RF-003.22, RF-003.24, RF-003.26, RF-003.27, RF-003.28: builds close-day Point rows, blocks missing txCount on fixed-fee subtypes, flags non-blocking card mismatch and allows empty $0 close', () => {
+  const subtypes = [
+    { id: 'debit', name: 'Débito', ratePct: 1.49, fixedFee: 0, plusVat: true },
+    { id: 'credit', name: 'Crédito', ratePct: 2.99, fixedFee: 50, plusVat: true },
+  ];
+  const rows = buildCloseDayPointRows(subtypes);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].amountRaw, '');
+  assert.equal(rows[1].txCountRaw, '');
+
+  // Cierre vacío o en $0 pasa sin bloquear aunque haya ventas Tarjeta MP en la app (RF-003.27).
+  const emptyEval = evaluatePointSummaryDraft(rows, 15000);
+  assert.equal(emptyEval.ok, true);
+  assert.equal(emptyEval.declaredTotal, 0);
+  assert.equal(emptyEval.totalFee, 0);
+  assert.equal(emptyEval.netPayout, 0);
+  assert.equal(emptyEval.hasCardMismatch, false);
+
+  // Subtipo con fixedFee > 0 y monto > 0 pero txCount vacío/0 bloquea (RF-003.24).
+  const missingTxRows = [
+    { ...rows[0], amountRaw: '10000' },
+    { ...rows[1], amountRaw: '20000', txCountRaw: '' },
+  ];
+  const missingTx = evaluatePointSummaryDraft(missingTxRows, 30000);
+  assert.equal(missingTx.ok, false);
+  assert.equal(missingTx.missingTxSubtypeName, 'Crédito');
+
+  // Con txCount válido y suma distinta a appCardTotal advierte descuadre sin bloquear (RF-003.26) y genera snapshot entero (RF-003.28).
+  const mismatchRows = [
+    { ...rows[0], amountRaw: '$10.000' },
+    { ...rows[1], amountRaw: '20000', txCountRaw: '3' },
+  ];
+  const mismatchEval = evaluatePointSummaryDraft(mismatchRows, 28000);
+  assert.equal(mismatchEval.ok, true);
+  assert.equal(mismatchEval.declaredTotal, 30000);
+  // debit: round(10000 * 0.0149 * 1.19) = 177; credit: round((20000 * 0.0299 + 150) * 1.19) = round(748 * 1.19) = round(890.12) = 890
+  assert.equal(mismatchEval.totalFee, 1067);
+  assert.equal(mismatchEval.netPayout, 30000 - 1067);
+  assert.equal(mismatchEval.hasCardMismatch, true);
+  assert.equal(mismatchEval.cardDiff, 2000);
+  assert.equal(mismatchEval.snapshot.totalFee, 1067);
+  assert.equal(mismatchEval.snapshot.lines.length, 2);
+});
+
+test('RF-003.20, RF-003.29, RF-003.30: preserves closed-day snapshots on rate edits, preloads current vs historical deleted subtype rates on reopen and summarizes Point fees across days', () => {
+  const closedSnapshot = {
+    declaredTotal: 30000,
+    totalFee: 1000,
+    netPayout: 29000,
+    appCardTotalAtClose: 30000,
+    lines: [
+      { subtypeId: 'debit', name: 'Débito', ratePct: 1.5, fixedFee: 0, plusVat: false, amount: 10000, txCount: 0, fee: 150 },
+      { subtypeId: 'legacy-qr', name: 'QR Antiguo', ratePct: 2.0, fixedFee: 0, plusVat: false, amount: 20000, txCount: 0, fee: 400 },
+      { subtypeId: 'legacy-zero', name: 'Prepago Viejo', ratePct: 1.0, fixedFee: 0, plusVat: false, amount: 0, txCount: 0, fee: 0 },
+    ],
+  };
+
+  // Migrar con nuevos subtipos en Ajustes conserva inalterada la instantánea del día cerrado.
+  const newSubtypes = [
+    { id: 'debit', name: 'Débito', ratePct: 2.5, fixedFee: 0, plusVat: true },
+    { id: 'credit', name: 'Crédito', ratePct: 3.0, fixedFee: 50, plusVat: true },
+  ];
+  const migrated = migrateState({
+    products: [],
+    sales: [],
+    pointSubtypes: newSubtypes,
+    days: {
+      '2026-12-16': { date: '2026-12-16', openingCash: 10000, closed: false, pointSummary: closedSnapshot },
+      '2026-12-17': { date: '2026-12-17', openingCash: 10000, closed: true },
+    },
+  });
+  assert.equal(migrated.days['2026-12-16'].pointSummary.totalFee, 1000);
+
+  // Al reabrir 2026-12-16: Débito usa nueva tasa de Ajustes (2.5% + IVA) con monto precargado 10000;
+  // QR Antiguo (eliminado con monto > 0) conserva su tasa histórica; Prepago Viejo (monto 0) no aparece.
+  const reopenedRows = buildCloseDayPointRows(newSubtypes, migrated.days['2026-12-16'].pointSummary);
+  assert.deepEqual(
+    reopenedRows.map(r => ({ subtypeId: r.subtypeId, name: r.name, ratePct: r.ratePct, plusVat: r.plusVat, amountRaw: r.amountRaw, historical: Boolean(r.historical) })),
+    [
+      { subtypeId: 'debit', name: 'Débito', ratePct: 2.5, plusVat: true, amountRaw: '10000', historical: false },
+      { subtypeId: 'credit', name: 'Crédito', ratePct: 3.0, plusVat: true, amountRaw: '', historical: false },
+      { subtypeId: 'legacy-qr', name: 'QR Antiguo', ratePct: 2.0, plusVat: false, amountRaw: '20000', historical: true },
+    ],
+  );
+
+  // Resumen por día y toda la feria conserva pointSummary de día reabierto temporalmente (closed: false) y $0 donde falta.
+  assert.deepEqual(summarizePointForDays(migrated.days, ['2026-12-16']), {
+    pointDeclared: 30000,
+    pointFee: 1000,
+    pointNetPayout: 29000,
+  });
+  assert.deepEqual(summarizePointForDays(migrated.days, ['2026-12-17']), {
+    pointDeclared: 0,
+    pointFee: 0,
+    pointNetPayout: 0,
+  });
+  assert.deepEqual(summarizePointForDays(migrated.days, null), {
+    pointDeclared: 30000,
+    pointFee: 1000,
+    pointNetPayout: 29000,
+  });
 });
