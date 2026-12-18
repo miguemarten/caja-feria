@@ -4,10 +4,12 @@
      Es la memoria entre sesiones: al empezar, se lee la última entrada. -->
 
 ## 2026-12-18
-- Hecho: especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `97/97` tests, sintaxis PWA, trazabilidad `32/32`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `003-order-edits-and-point-fees`; integración en `main`, publicación de versión `v0.4.0` (`CHANGELOG.md` + etiqueta anotada `v0.4.0`) y `push` a `origin/main` para actualizar GitHub Pages (`caja-feria-v5`).
+- Hecho:
+  - Especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `97/97` tests, sintaxis PWA, trazabilidad `32/32`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `003-order-edits-and-point-fees`; integración en `main` y publicación de `v0.4.0` (`caja-feria-v5`).
+  - Parche `v0.4.1`: corrección de compresión/centrado de píldoras y botones en toda la app (`styles.css`), generalización de etiquetas visibles de tarjeta/comisiones sin marcas comerciales manteniendo compatibilidad con `cajaFeria.v1`, caché `caja-feria-v6`, verificación (`98/98` tests, sintaxis PWA, trazabilidad `32/32` y Playwright WebKit `390×844`), integración en `main`, etiqueta `v0.4.1` y `push` a `origin/main`.
 - Spec activa: ninguna (`003-order-edits-and-point-fees` cerrada en estado `implementada`, `7/7`).
-- Pendiente: validar la actualización offline de la PWA (`caja-feria-v5`) en el iPhone (respaldo JSON previo recomendado) probando el intercambio equivalente de productos, la fila compacta de acciones en `Pedidos` y el resumen/comisiones Point Smart 2 al cerrar caja y en reportes; opcionalmente atender en una futura iteración la nota menor defensiva de `revisor-sdd` sobre `netPayout` en `sanitizeStoredPointSummary`.
-- Siguiente paso: abrir `https://miguemarten.github.io/caja-feria/` en el iPhone para comprobar `v0.4.0` y, cuando quieras iniciar otra funcionalidad, ejecutar `/especificar 004`.
+- Pendiente: validar la actualización offline de la PWA (`caja-feria-v6`) en el iPhone (respaldo JSON previo recomendado) comprobando el intercambio equivalente de productos, la fila compacta en `Pedidos`, las píldoras centradas y sin recorte en `Reportes` y las etiquetas genéricas de comisiones por tarjeta; opcionalmente atender en una futura iteración la nota menor defensiva de `revisor-sdd` sobre `netPayout` en `sanitizeStoredPointSummary`.
+- Siguiente paso: abrir `https://miguemarten.github.io/caja-feria/` en el iPhone para comprobar `v0.4.1` y, cuando quieras iniciar otra funcionalidad, ejecutar `/especificar 004`.
 
 ## 2026-12-16
 - Hecho: especificación, planificación, implementación TDD (`T1`–`T6`) y verificación final (`T7`: `78/78` tests, sintaxis PWA, trazabilidad `30/30`, Playwright WebKit `390×844` y auditoría `revisor-sdd` `APROBADO` en convergencia y seguridad) de `002-payment-edit-stock-alerts`; integración en `main`, publicación de versión `v0.3.0` (`CHANGELOG.md` + etiqueta anotada `v0.3.0`) y `push` a `origin/main` para actualizar GitHub Pages (`caja-feria-v4`).

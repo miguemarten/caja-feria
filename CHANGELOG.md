@@ -10,6 +10,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Sin publicar]
 
+## [0.4.1] - 2026-12-18
+
+### Corregido
+- Ajuste de ancho (`flex: 0 0 auto` / `flex-shrink: 0`) y centrado en `.pill-tabs button`, `header .chip`, `.quick button`, `.sheet-close`, `.qty button`, `.stock-pill` y botones en cabecera `.row.between`, evitando que las píldoras de filtro de `Reportes` y `Pedidos` se compriman o recorten su texto en móvil.
+
+### Cambiado
+- Etiquetas visibles genéricas para pagos y comisiones de máquina de tarjeta (`Tarjeta`, `Comisiones por tarjeta`, `Comisión tarjeta`, `Abono neto tarjeta`, `Total declarado tarjeta`) en vistas, cierre de caja y exportación `.xlsx`, manteniendo 100 % de compatibilidad con `localStorage` (`cajaFeria.v1`) y respaldos JSON previos.
+- Actualización del Service Worker `sw.js` a caché `caja-feria-v6`.
+
 ## [0.4.0] - 2026-12-18
 
 ### Agregado
